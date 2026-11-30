@@ -506,10 +506,17 @@ function roleCard() {
   if (S.myTrapperSeen) extra.push(`<div><b>陷阱师</b>：第${S.myTrapperSeen.quest + 1}轮你偷看并弃掉了 ${seat(S.myTrapperSeen.id)}号 的牌（${CARD[S.myTrapperSeen.card]?.t || S.myTrapperSeen.card}）</div>`);
   if (S.myPlotChecks && S.myPlotChecks.length) extra.push(`<div><b>阴谋卡秘密信息</b>${S.myPlotChecks.map((c) => `<div>第${c.quest + 1}轮「${esc(c.card)}」：${seat(c.id)}号 ${esc(P(c.id).name)} → ${c.questCard ? `出了「${CARD[c.questCard]?.t || c.questCard}」` : `<b style="color:${c.evil ? 'var(--evil)' : 'var(--good)'}">${c.evil ? '坏人' : '好人'}</b>`}</div>`).join('')}</div>`);
   const bar = `<div class="idbar" id="rc">${ic('eye')}<span><b>按住查看身份</b><small>松手隐藏 · 注意别让旁边的人看到</small></span><span class="idbar-g" onclick="event.stopPropagation();showDetail('${r.role}')">${ic('book')}玩法</span></div>`;
+  const seeCls = (x) => x.cls || (/坏人|刺客|同伙|邪恶/.test(x.tag) ? 'evil' : /梅林？/.test(x.tag) ? 'lead' : /好人|初级信使/.test(x.tag) ? 'good' : (r.evil ? 'evil' : 'good'));
+  const seeIco = (c) => (c === 'evil' ? '😈 ' : c === 'good' ? '😇 ' : c === 'lead' ? '❓ ' : '');
+  const seesHtml = r.sees.length
+    ? `<div class="sees">${r.sees.map((x) => { const c = seeCls(x); return `<span class="tag ${c}">${seeIco(c)}${seat(x.id)}号 ${esc(P(x.id).name)} · ${esc(x.tag)}</span>`; }).join('')}</div>`
+    : r.role === 'cleric'
+      ? `<div class="sees"><span class="tag">若你自己就是首任/首次发车队长，则没有额外查验对象</span></div>`
+      : '';
   const overlay = reveal ? `<div class="role show idfull ${revealAnim ? 'anim' : ''} ${r.evilNow ? 'e' : 'g'}" ${IMG_OK[r.art] ? `style="background-image:url(${img(r.art)})"` : ''}>
     <div class="ov"><div class="nm" style="color:${r.evilNow ? '#ff8a85' : '#9cc3ff'}">${r.name}</div><div>${r.evilNow ? '邪恶阵营' : '正义阵营'}${r.evil !== r.evilNow ? '（已换阵营！）' : ''}</div>
     <div class="mute" style="margin-top:6px">${R.know}</div>
-    ${r.sees.length ? `<div class="sees">${r.sees.map((x) => `<span class="tag ${r.evil ? 'evil' : 'good'}">${seat(x.id)}号 ${esc(P(x.id).name)} · ${x.tag}</span>`).join('')}</div>` : ''}</div></div>` : '';
+    ${seesHtml}</div></div>` : '';
   return bar + overlay + (extra.length ? `<div class="card private" style="font-size:13px">${extra.join('')}<div class="mute">以上信息只有你能看到</div></div>` : '');
 }
 

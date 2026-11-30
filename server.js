@@ -165,14 +165,20 @@ function knowledge(room, pid) {
   for (const p of room.players) {
     if (p.id === pid) continue;
     const r = room.roles[p.id];
-    if (me === 'merlin' && ((isEvilRole(r) && r !== 'mordred' && r !== 'evil_rogue') || r === 'untrustworthy')) out.push({ id: p.id, tag: '坏人' });
-    else if (me === 'percival' && (r === 'merlin' || r === 'morgana')) out.push({ id: p.id, tag: '梅林？' });
-    else if (g.lancelotRule === 3 && isLancelot(me) && isLancelot(r)) out.push({ id: p.id, tag: '另一个兰斯洛特' });
-    else if (me === 'senior_messenger' && r === 'junior_messenger') out.push({ id: p.id, tag: '初级信使' });
-    else if (me === 'untrustworthy' && (r === 'assassin' || (!room.players.some((x) => room.roles[x.id] === 'assassin') && p.id === g.recruitAssassinId))) out.push({ id: p.id, tag: '刺客' });
-    else if (seenByEvil(me) && me !== 'evil_lancelot' && seenByEvil(r)) out.push({ id: p.id, tag: r === 'evil_lancelot' ? '邪恶兰斯洛特' : '同伙' });
+    if (me === 'merlin' && ((isEvilRole(r) && r !== 'mordred' && r !== 'evil_rogue') || r === 'untrustworthy')) out.push({ id: p.id, tag: '坏人', cls: 'evil' });
+    else if (me === 'percival' && (r === 'merlin' || r === 'morgana')) out.push({ id: p.id, tag: '梅林？', cls: 'lead' });
+    else if (g.lancelotRule === 3 && isLancelot(me) && isLancelot(r)) out.push({ id: p.id, tag: '另一个兰斯洛特', cls: isEvilRole(r) ? 'evil' : 'good' });
+    else if (me === 'senior_messenger' && r === 'junior_messenger') out.push({ id: p.id, tag: '初级信使', cls: 'good' });
+    else if (me === 'untrustworthy' && (r === 'assassin' || (!room.players.some((x) => room.roles[x.id] === 'assassin') && p.id === g.recruitAssassinId))) out.push({ id: p.id, tag: '刺客', cls: 'evil' });
+    else if (seenByEvil(me) && me !== 'evil_lancelot' && seenByEvil(r)) out.push({ id: p.id, tag: r === 'evil_lancelot' ? '邪恶兰斯洛特' : '同伙', cls: 'evil' });
   }
-  if (me === 'cleric' && g.clericSaw) out.push({ id: g.clericSaw.id, tag: `${g.clericSaw.when === 'propose' ? '首次发车的队长' : '首任队长'}·${g.clericSaw.evil ? '坏人' : '好人'}` });
+  if (me === 'cleric' && g.clericSaw) {
+    out.push({
+      id: g.clericSaw.id,
+      tag: `${g.clericSaw.when === 'propose' ? '首次发车队长' : '首任队长'}·${g.clericSaw.evil ? '坏人' : '好人'}`,
+      cls: g.clericSaw.evil ? 'evil' : 'good',
+    });
+  }
   return out;
 }
 

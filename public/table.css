@@ -16,7 +16,11 @@ button .ic{margin-right:6px}
 .idbar>.ic{font-size:26px}.idbar b{display:block;font-family:var(--serif);letter-spacing:2px;color:#f6e3b2}.idbar small{color:var(--mute);font-size:11.5px}
 .idbar-g{margin-left:auto;font-size:12px;padding:6px 9px;border:1px solid rgba(216,173,85,.45);border-radius:4px;white-space:nowrap}
 .idfull{position:fixed!important;left:50%;top:50%;transform:translate(-50%,-50%);width:min(88vw,58vh);aspect-ratio:2/3;z-index:40;min-height:0!important;border-radius:8px!important;background-size:cover!important;background-position:center top!important;box-shadow:0 0 0 100vmax rgba(0,0,0,.82),0 0 40px rgba(216,173,85,.4)!important;border:2px solid var(--gold)!important;pointer-events:none}
-.idfull .nm{font-size:30px}.idfull .sees{margin-top:10px;display:flex;gap:5px;flex-wrap:wrap;justify-content:center}
+.idfull .nm{font-size:30px}.idfull .sees{margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.idfull .sees .tag{font-size:14px;font-weight:700;padding:5px 11px;border:1.5px solid rgba(255,255,255,.35);box-shadow:0 2px 8px rgba(0,0,0,.65)}
+.idfull .sees .tag.evil{background:#c42b23;color:#fff;border-color:#ffb3ae}
+.idfull .sees .tag.good{background:#2563c4;color:#fff;border-color:#b7d7ff}
+.idfull .sees .tag.lead{background:var(--gold);color:#241b06;border-color:#fff2bd}
 .card.private{border-color:#6a4d8c}
 
 /* 任务火漆 */

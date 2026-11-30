@@ -431,7 +431,7 @@ function roleCard() {
   const inner = reveal
     ? `<div class="ov"><div class="emo" style="font-size:30px">${R.emo}</div><div class="nm" style="color:${r.evilNow ? '#ff8a85' : '#9cc3ff'}">${r.name}</div><div>${r.evilNow ? '邪恶阵营' : '正义阵营'}${r.evil !== r.evilNow ? '（已换阵营！）' : ''}</div>
        <div class="mute" style="margin-top:6px">${R.know}</div>
-       ${r.sees.length ? `<div style="margin-top:8px;display:flex;gap:4px;flex-wrap:wrap;justify-content:center">${r.sees.map((x) => `<span class="tag ${r.evil ? 'evil' : 'good'}">${seat(x.id)}号 ${nm(x.id)} · ${x.tag}</span>`).join('')}</div>` : ''}</div>`
+       ${r.sees.length ? `<div style="margin-top:8px;display:flex;gap:4px;flex-wrap:wrap;justify-content:center">${r.sees.map((x) => `<span class="tag ${x.cls || (/坏人|刺客|同伙|邪恶/.test(x.tag) ? 'evil' : /梅林？/.test(x.tag) ? 'lead' : /好人|初级信使/.test(x.tag) ? 'good' : (r.evil ? 'evil' : 'good'))}">${seat(x.id)}号 ${nm(x.id)} · ${esc(x.tag)}</span>`).join('')}</div>` : ''}</div>`
     : `<div class="emo">🂠</div><div class="nm">按住查看身份</div><div class="mute">松手就隐藏，注意别让旁边的人看到</div>`;
   const extra = [];
   if (r.role === 'trickster') extra.push(`<label class="ck">🃏 被查验时显示为 <select style="width:auto" onchange="send({t:'trickShow',evil:this.value==='1'})"><option value="0" ${r.trickShowEvil ? '' : 'selected'}>好人</option><option value="1" ${r.trickShowEvil ? 'selected' : ''}>坏人</option></select></label>`);
