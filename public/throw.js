@@ -19,15 +19,80 @@ function canThrow() {
   if (typeof WATCH !== 'undefined' && WATCH) return false;
   return S.players.some((p) => p.id === S.me) || !!(typeof SPEC !== 'undefined' && SPEC);
 }
+function applyThrowFabPos(fab) {
+  try {
+    const raw = localStorage.throwFabPos;
+    if (!raw) return;
+    const p = JSON.parse(raw);
+    if (!Number.isFinite(p?.x) || !Number.isFinite(p?.y)) return;
+    const x = Math.max(6, Math.min(Math.max(6, innerWidth - 56), p.x));
+    const y = Math.max(6, Math.min(Math.max(6, innerHeight - 56), p.y));
+    fab.style.left = x + 'px'; fab.style.top = y + 'px';
+    fab.style.right = 'auto'; fab.style.bottom = 'auto';
+  } catch {}
+}
+function bindThrowFabDrag(fab) {
+  let st = null, timer = null, swallow = false;
+  const cancelHold = () => { clearTimeout(timer); timer = null; };
+  fab.addEventListener('contextmenu', (e) => e.preventDefault());
+  fab.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    cancelHold(); swallow = false;
+    const r = fab.getBoundingClientRect();
+    st = { id: e.pointerId, sx: e.clientX, sy: e.clientY, left: r.left, top: r.top, dragging: false };
+    timer = setTimeout(() => {
+      timer = null; if (!st) return;
+      st.dragging = true; swallow = true;
+      fab.classList.add('dragging');
+      if (typeof vibrate === 'function') vibrate(35);
+      try { fab.setPointerCapture(st.id); } catch {}
+    }, 350);
+  });
+  fab.addEventListener('pointermove', (e) => {
+    if (!st || e.pointerId !== st.id) return;
+    const dx = e.clientX - st.sx, dy = e.clientY - st.sy;
+    if (!st.dragging) {
+      if (Math.hypot(dx, dy) > 16) { cancelHold(); st = null; }
+      return;
+    }
+    const nx = Math.max(6, Math.min(Math.max(6, innerWidth - 56), st.left + dx));
+    const ny = Math.max(6, Math.min(Math.max(6, innerHeight - 56), st.top + dy));
+    fab.style.left = nx + 'px'; fab.style.top = ny + 'px';
+    fab.style.right = 'auto'; fab.style.bottom = 'auto';
+  });
+  const endDrag = (e) => {
+    cancelHold();
+    if (!st) return;
+    const wasDrag = st.dragging; st = null;
+    fab.classList.remove('dragging');
+    if (wasDrag) {
+      try { fab.releasePointerCapture(e.pointerId); } catch {}
+      const r = fab.getBoundingClientRect();
+      localStorage.throwFabPos = JSON.stringify({ x: Math.round(r.left), y: Math.round(r.top) });
+      setTimeout(() => { swallow = false; }, 120);
+    }
+  };
+  fab.addEventListener('pointerup', endDrag);
+  fab.addEventListener('pointercancel', endDrag);
+  fab.onclick = (e) => {
+    e.stopPropagation();
+    if (swallow) { swallow = false; return; }
+    throwOpen = !throwOpen;
+    if (throwOpen && typeof unlockAudio === 'function') unlockAudio();
+    throwUI();
+  };
+}
+window.addEventListener('resize', () => { const fab = document.getElementById('throwFab'); if (fab) applyThrowFabPos(fab); });
 function throwUI() {
   let fab = document.getElementById('throwFab');
   if (!fab) {
-    fab = document.createElement('div'); fab.id = 'throwFab'; fab.title = '扔东西';
-    fab.onclick = (e) => { e.stopPropagation(); throwOpen = !throwOpen; if (throwOpen) unlockAudio(); throwUI(); };
+    fab = document.createElement('div'); fab.id = 'throwFab'; fab.title = '点按扔东西 · 长按可拖动位置';
+    bindThrowFabDrag(fab);
     document.body.appendChild(fab);
   }
   const ok = canThrow();
   fab.style.display = ok ? '' : 'none';
+  if (ok) applyThrowFabPos(fab);
   if (!ok) throwOpen = false;
   const t = TH[throwItem] || THROW[0];
   if (fab.dataset.k !== t.k + throwOpen) { fab.dataset.k = t.k + throwOpen; fab.innerHTML = throwOpen ? '<span class="th-x">✕</span>' : thImg(t.k, t.e, 'th-ic'); }

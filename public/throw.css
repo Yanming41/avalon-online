@@ -1,7 +1,9 @@
 #throwFab { position: fixed; right: 14px; bottom: 96px; z-index: 46; width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;
-  background: radial-gradient(circle at 35% 30%, #5a4126, #2a1c10); border: 2px solid #b8924a; box-shadow: 0 4px 14px rgba(0,0,0,.55); transition: transform .15s; }
+  background: radial-gradient(circle at 35% 30%, #5a4126, #2a1c10); border: 2px solid #b8924a; box-shadow: 0 4px 14px rgba(0,0,0,.55); transition: transform .15s;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #throwFab:active { transform: scale(.9); }
-#throwFab .th-ic { width: 34px; height: 34px; }
+#throwFab.dragging { cursor: grabbing; transform: scale(1.14); transition: none; border-color: #fff0a8; box-shadow: 0 0 0 4px rgba(243,210,122,.65), 0 8px 24px rgba(0,0,0,.75); }
+#throwFab .th-ic { width: 34px; height: 34px; pointer-events: none; }
 #throwPanel { position: fixed; right: 12px; bottom: 154px; z-index: 47; width: min(330px, calc(100vw - 24px)); max-height: 60vh; overflow: auto; padding: 12px;
   background: linear-gradient(#f1e3c2, #e2cc9c); color: #3a2814; border: 2px solid #8a6a36; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.6); animation: thIn .18s ease-out; }
 @keyframes thIn { from { opacity: 0; transform: translateY(10px) scale(.96); } }
