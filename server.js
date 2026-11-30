@@ -44,7 +44,8 @@ const DEFAULT_SETTINGS = {
   leaderMode: 'seq', // seq 按座位顺序 / random 洗牌轮换（每人都当过一轮队长后再重新洗牌）
   clericTiming: 'start', // start 开局查首任队长 / propose 首次发车后查发车的队长
   lancelot: 0, // 0 关闭，1/2/3 对应三套兰斯洛特规则
-  lady: false, excalibur: false, trapper: false, plot: false, speechSecs: 90, voteSecs: 60, ladySecs: 60, recruitSecs: 60, assassinSecs: 120,
+  lady: false, excalibur: false, trapper: false, plot: false, noConsecQuest: false,
+  speechSecs: 90, voteSecs: 60, ladySecs: 60, recruitSecs: 60, assassinSecs: 120, plotSecs: 45,
 };
 
 const rooms = new Map();
@@ -182,7 +183,7 @@ function viewFor(room, pid, god) {
   const trapExtra = room.settings.trapper ? 1 : 0;
   Object.assign(v, {
     teamSizes: baseSizes.map((sz) => Math.min(n, sz + trapExtra)), twoFailQuest4: n >= 7, evilTotal: evilCount(n),
-    leader: room.players[g.leaderIdx].id, quest: g.quest, results: g.results,
+    leader: room.players[g.leaderIdx].id, quest: g.quest, results: g.results, lastQuestTeam: g.lastQuestTeam || [],
     gameId: g.id, bellSeq: g.bellSeq || 0, rejects: g.rejects, team: g.team, history: g.history, speech: g.speech, lastEvent: g.lastEvent,
     voted: Object.keys(g.votes), questDone: Object.keys(g.questCards),
     revealed: g.revealed, excalibur: g.excalibur,
@@ -205,6 +206,8 @@ function viewFor(room, pid, god) {
       ambushed: g.ambushedThisQuest || [],
       chargeVotes: g.chargeHolders && g.phase === 'vote' ? Object.fromEntries(g.chargeHolders.filter((id) => g.votes[id] !== undefined).map((id) => [id, g.votes[id]])) : null,
       chargeWait: g.chargeHolders && g.phase === 'vote' ? g.chargeHolders.filter((id) => g.votes[id] === undefined) : null,
+      endsAt: g.phase.startsWith('plot_') ? (g.plotEndsAt || null) : null,
+      secs: g.plotSecs || 0,
     } : null,
   });
   const role = room.roles[pid];
@@ -223,6 +226,7 @@ function viewFor(room, pid, god) {
   if (g.phase === 'assassin') {
     v.assassin = g.assassinId; v.assassinEndsAt = g.assassinEndsAt || null; v.assassinSecs = g.assassinSecs || 0;
     v.canKillMessengers = !!room.settings.messengers;
+    v.earlyAssassin = !!g.earlyAssassin;
     // 刺杀环节：当前坏人阵营全部亮明身份，一起商量刺谁
     if ((role && evilNow(room, pid)) || god) {
       v.evilTeam = room.players.filter((p) => evilNow(room, p.id)).map((p) => p.id);
@@ -309,11 +313,36 @@ function handleSpeech(room, msg, pid, isAdmin) {
   return false;
 }
 function clearPhaseTimer(room) { clearTimeout(room.phaseTimer); room.phaseTimer = null; }
+function armPlotTimer(room) {
+  const g = room.game; if (!g) return;
+  if (!g.phase.startsWith('plot_')) { g.plotEndsAt = null; clearPhaseTimer(room); return; }
+  const ps = room.settings.plotSecs ?? 45;
+  g.plotSecs = ps;
+  g.plotEndsAt = ps ? Date.now() + ps * 1000 : null;
+  armPhaseTimer(room);
+}
+function dealPlotCard(room, fromId, to, card) {
+  const g = room.game, meta = PLOT_META[card.type];
+  g.history.push({ type: 'plot', quest: g.quest, card: card.type, from: fromId, to: to.id });
+  if (meta.kind !== 'imm') {
+    (g.plotHands[to.id] = g.plotHands[to.id] || []).push(card);
+    if (!g.plotPending.length) g.phase = 'propose';
+  } else if (card.type === 'show_strength') {
+    (g.plotChecks[to.id] = g.plotChecks[to.id] || []).push({ id: fromId, evil: loyaltyShown(room, fromId), quest: g.quest, card: meta.name });
+    if (!g.plotPending.length) g.phase = 'propose';
+  } else if (card.type === 'restore_honor') {
+    const hasAny = room.players.some((p) => p.id !== to.id && (g.plotHands[p.id] || []).length);
+    if (hasAny) g.plotAction = { ...card, owner: to.id };
+    else if (!g.plotPending.length) g.phase = 'propose';
+  } else {
+    g.plotAction = { ...card, owner: to.id };
+  }
+}
 function armPhaseTimer(room) {
   clearPhaseTimer(room);
   const g = room.game; if (!g) return;
   const phase = g.phase;
-  const endsAt = phase === 'vote' ? g.voteEndsAt : phase === 'lady' ? g.ladyEndsAt : phase === 'recruit' ? g.recruitEndsAt : phase === 'assassin' ? g.assassinEndsAt : null;
+  const endsAt = phase === 'vote' ? g.voteEndsAt : phase === 'lady' ? g.ladyEndsAt : phase === 'recruit' ? g.recruitEndsAt : phase === 'assassin' ? g.assassinEndsAt : phase.startsWith('plot_') ? g.plotEndsAt : null;
   if (!endsAt) return;
   const gid = g.id;
   room.phaseTimer = setTimeout(() => {
@@ -350,6 +379,50 @@ function onPhaseTimeout(room) {
     const target = cands[crypto.randomInt(cands.length)];
     doAssassinate(room, target.id, null, { auto: true });
     broadcast(room);
+  } else if (g.phase === 'plot_deal') {
+    const leaderId = room.players[g.leaderIdx].id;
+    if (g.plotAction) {
+      const act = g.plotAction, meta = PLOT_META[act.type], owner = act.owner, n = room.players.length;
+      if (act.type === 'are_you_the_one') {
+        const myIdx = room.players.findIndex((p) => p.id === owner);
+        const pick = [room.players[(myIdx - 1 + n) % n].id, room.players[(myIdx + 1) % n].id][crypto.randomInt(2)];
+        (g.plotChecks[owner] = g.plotChecks[owner] || []).push({ id: pick, evil: loyaltyShown(room, pick), quest: g.quest, card: meta.name });
+      } else if (act.type === 'show_nature') {
+        const others = room.players.filter((p) => p.id !== owner);
+        if (others.length) {
+          const t = others[crypto.randomInt(others.length)];
+          (g.plotChecks[t.id] = g.plotChecks[t.id] || []).push({ id: owner, evil: loyaltyShown(room, owner), quest: g.quest, card: meta.name });
+        }
+      } else if (act.type === 'restore_honor') {
+        const cands = room.players.filter((p) => p.id !== owner && (g.plotHands[p.id] || []).length);
+        if (cands.length) {
+          const t = cands[crypto.randomInt(cands.length)];
+          const [stolen] = g.plotHands[t.id].splice(0, 1);
+          (g.plotHands[owner] = g.plotHands[owner] || []).push(stolen);
+        }
+      }
+      g.plotAction = null;
+      if (!g.plotPending.length) g.phase = 'propose';
+    } else if (g.plotPending && g.plotPending.length) {
+      const cands = room.players.filter((p) => p.id !== leaderId);
+      if (cands.length) dealPlotCard(room, leaderId, cands[crypto.randomInt(cands.length)], g.plotPending.shift());
+      else { g.plotPending = []; g.phase = 'propose'; }
+    } else {
+      g.phase = 'propose';
+    }
+    armPlotTimer(room);
+    broadcast(room);
+  } else if (g.phase === 'plot_vote') {
+    g.plotWaitHolders = []; g.plotEndsAt = null;
+    nextAfterVotePass(room);
+    broadcast(room);
+  } else if (g.phase === 'plot_prequest') {
+    g.plotWaitHolders = []; g.plotEndsAt = null; g.phase = 'quest';
+    broadcast(room);
+  } else if (g.phase === 'plot_ambush') {
+    g.plotWaitHolders = []; g.plotEndsAt = null;
+    if (room.settings.trapper) g.phase = 'trapper'; else finishQuest(room, g._pendingExcal || null);
+    broadcast(room);
   }
 }
 
@@ -375,7 +448,7 @@ function startGame(room) {
     msgUsed: {}, msgGoodTotal: 0, msgEvilTotal: 0,
     rogueGoodQuests: [], rogueEvilQuests: [], watchTarget: null,
     trapperSeen: {}, trapperDiscarded: null,
-    plotDeck: s.plot ? buildPlotDeck(n) : [], plotHands: {}, plotPending: [], plotAction: null, plotChecks: {}, plotWaitHolders: [], leadStolenThisVote: false, faceupPlayer: null, faceupCard: null, ambushedThisQuest: [],
+    plotDeck: s.plot ? buildPlotDeck(n) : [], plotHands: {}, plotPending: [], plotAction: null, plotChecks: {}, plotWaitHolders: [], leadStolenThisVote: false, faceupPlayer: null, faceupCard: null, ambushedThisQuest: [], lastQuestTeam: [], plotEndsAt: null, plotSecs: 0,
     rolesInGame: [...new Set(r.roles)], art: {},
   };
   const ass = room.players.find((p) => room.roles[p.id] === 'assassin');
@@ -445,6 +518,7 @@ function hasPlotHolders(room, kind) {
 }
 function nextAfterVotePass(room) {
   const g = room.game, n = room.players.length;
+  g.plotEndsAt = null; clearPhaseTimer(room);
   g.rejects = 0; g.questCards = {}; g.watchTarget = null; g.faceupPlayer = null; g.faceupCard = null; g.ambushedThisQuest = []; g.trapperDiscarded = null;
   const hasRogue = Object.values(room.roles).some((r) => r === 'good_rogue' || r === 'evil_rogue');
   if (hasRogue && (n >= 7 || g.quest >= 2)) { g.phase = 'watch'; return; }
@@ -453,13 +527,13 @@ function nextAfterVotePass(room) {
 function enterPreQuestOrQuest(room) {
   const g = room.game;
   const wh = hasPlotHolders(room, 'we_found_you');
-  if (wh.length) { g.plotWaitHolders = wh; g.phase = 'plot_prequest'; return; }
+  if (wh.length) { g.plotWaitHolders = wh; g.phase = 'plot_prequest'; armPlotTimer(room); return; }
   g.phase = 'quest';
 }
 function nextAfterQuestCards(room) {
   const g = room.game;
   const ah = hasPlotHolders(room, 'ambush');
-  if (ah.length) { g.plotWaitHolders = ah; g.phase = 'plot_ambush'; return; }
+  if (ah.length) { g.plotWaitHolders = ah; g.phase = 'plot_ambush'; armPlotTimer(room); return; }
   if (room.settings.trapper) { g.phase = 'trapper'; return; }
   finishQuest(room, g._pendingExcal || null);
 }
@@ -467,6 +541,7 @@ function nextAfterQuestCards(room) {
 // 进入组队阶段：兰斯洛特规则 1/2 翻牌，以及阴谋卡每轮摸牌
 function enterPropose(room, newQuest) {
   const g = room.game, n = room.players.length;
+  clearPhaseTimer(room); g.plotEndsAt = null;
   g.phase = 'propose'; g.team = []; g.votes = {}; g.excalibur = null; g._pendingExcal = null;
   const flip = (g.lancelotRule === 1 && g.quest >= 2) || (g.lancelotRule === 2 && newQuest);
   if (flip && g.lancelotDeck.length) {
@@ -479,8 +554,25 @@ function enterPropose(room, newQuest) {
     const cnt = Math.min(g.plotDeck.length, n <= 6 ? 1 : n <= 8 ? 2 : 3);
     g.plotPending = g.plotDeck.splice(0, cnt);
     g.plotAction = null;
-    if (g.plotPending.length) g.phase = 'plot_deal';
+    if (g.plotPending.length) { g.phase = 'plot_deal'; armPlotTimer(room); }
   }
+}
+
+function swapSeats(room, aId, bId) {
+  const g = room.game;
+  if (g && g.phase === 'end') return false;
+  const i = room.players.findIndex((p) => p.id === aId), j = room.players.findIndex((p) => p.id === bId);
+  if (i < 0 || j < 0 || i === j) return false;
+  const curLeaderId = g && room.players[g.leaderIdx] && room.players[g.leaderIdx].id;
+  [room.players[i], room.players[j]] = [room.players[j], room.players[i]];
+  if (g) {
+    if (curLeaderId) {
+      const li = room.players.findIndex((p) => p.id === curLeaderId);
+      if (li >= 0) g.leaderIdx = li;
+    }
+    if (Array.isArray(g.leaderBag)) g.leaderBag = g.leaderBag.map((x) => (x === i ? j : x === j ? i : x));
+  }
+  return true;
 }
 
 function handle(room, pid, msg, ws) {
@@ -498,11 +590,9 @@ function handle(room, pid, msg, ws) {
       if (validAvatar(msg.avatar)) p.avatar = msg.avatar;
       break;
     }
-    case 'seat': { // 准备阶段按现实座位排：交换两个人的位置（谁都可以排）
-      if (g) return;
-      const i = room.players.findIndex((p) => p.id === msg.a), j = room.players.findIndex((p) => p.id === msg.b);
-      if (i < 0 || j < 0 || i === j) return;
-      [room.players[i], room.players[j]] = [room.players[j], room.players[i]]; break;
+    case 'seat': { // 按现实座位交换两个人的位置（准备阶段与对局中均可调整）
+      swapSeats(room, msg.a, msg.b);
+      break;
     }
     case 'kick':
       if (!isHost || g || msg.id === pid) return;
@@ -527,6 +617,13 @@ function handle(room, pid, msg, ws) {
       const size = Math.min(room.players.length, baseSize + (room.settings.trapper ? 1 : 0));
       const team = [...new Set(msg.team)].filter((id) => room.players.some((p) => p.id === id));
       if (team.length !== size) return err(ws, `本轮需要选 ${size} 人`);
+      if (room.settings.noConsecQuest && g.lastQuestTeam && g.lastQuestTeam.length) {
+        const blocked = new Set(g.lastQuestTeam);
+        const freshCount = room.players.filter((p) => !blocked.has(p.id)).length;
+        const maxRepeats = Math.max(0, size - freshCount);
+        const repeats = team.filter((id) => blocked.has(id)).length;
+        if (repeats > maxRepeats) return err(ws, maxRepeats ? `本轮名额不够，最多只能复用 ${maxRepeats} 位上一轮队员` : '本局开启了「连续两轮不能上车」，上轮队员本轮休息');
+      }
       if (room.settings.excalibur) {
         if (!team.includes(msg.excalibur) || msg.excalibur === pid) return err(ws, '王者之剑要交给车上的一名队员（不能给自己）');
         g.excalibur = msg.excalibur;
@@ -602,25 +699,8 @@ function handle(room, pid, msg, ws) {
       if (!g || g.phase !== 'plot_deal' || leaderId !== pid || g.plotAction || !g.plotPending.length) return;
       const to = room.players.find((p) => p.id === msg.to);
       if (!to || to.id === pid) return err(ws, '阴谋卡必须分给其他玩家（不能给自己）');
-      const card = g.plotPending.shift();
-      const meta = PLOT_META[card.type];
-      if (meta.kind !== 'imm') {
-        (g.plotHands[to.id] = g.plotHands[to.id] || []).push(card);
-        g.history.push({ type: 'plot', quest: g.quest, card: card.type, from: pid, to: to.id });
-        if (!g.plotPending.length) g.phase = 'propose';
-      } else if (card.type === 'show_strength') {
-        g.history.push({ type: 'plot', quest: g.quest, card: card.type, from: pid, to: to.id });
-        (g.plotChecks[to.id] = g.plotChecks[to.id] || []).push({ id: pid, evil: loyaltyShown(room, pid), quest: g.quest, card: meta.name });
-        if (!g.plotPending.length) g.phase = 'propose';
-      } else if (card.type === 'restore_honor') {
-        const hasAny = room.players.some((p) => p.id !== to.id && (g.plotHands[p.id] || []).length);
-        g.history.push({ type: 'plot', quest: g.quest, card: card.type, from: pid, to: to.id });
-        if (hasAny) g.plotAction = { ...card, owner: to.id };
-        else if (!g.plotPending.length) g.phase = 'propose';
-      } else {
-        g.history.push({ type: 'plot', quest: g.quest, card: card.type, from: pid, to: to.id });
-        g.plotAction = { ...card, owner: to.id };
-      }
+      dealPlotCard(room, pid, to, g.plotPending.shift());
+      armPlotTimer(room);
       break;
     }
     case 'plotResolve': { // 立即生效类阴谋卡选目标
@@ -645,6 +725,7 @@ function handle(room, pid, msg, ws) {
       }
       g.plotAction = null;
       if (!g.plotPending.length) g.phase = 'propose';
+      armPlotTimer(room);
       break;
     }
     case 'plotUse': { // 持有待用类阴谋卡：lead_to_victory / king_returns / we_found_you / ambush
@@ -660,6 +741,7 @@ function handle(room, pid, msg, ws) {
         g.leadStolenThisVote = true; g.excalibur = null;
         g.history.push({ type: 'plotUse', quest: g.quest, card: 'lead_to_victory', by: pid });
         event(room, { type: 'plotUse', card: 'lead_to_victory', by: pid });
+        if (g.phase === 'plot_deal') armPlotTimer(room);
       } else if (msg.card === 'king_returns' && g.phase === 'plot_vote') {
         if (msg.pass) {
           g.plotWaitHolders = (g.plotWaitHolders || []).filter((id) => id !== pid);
@@ -675,7 +757,7 @@ function handle(room, pid, msg, ws) {
       } else if (msg.card === 'we_found_you' && g.phase === 'plot_prequest') {
         if (msg.pass) {
           g.plotWaitHolders = (g.plotWaitHolders || []).filter((id) => id !== pid);
-          if (!g.plotWaitHolders.length) g.phase = 'quest';
+          if (!g.plotWaitHolders.length) { g.plotEndsAt = null; clearPhaseTimer(room); g.phase = 'quest'; }
           break;
         }
         if (!g.team.includes(msg.id)) return err(ws, '请选车上的一名队员');
@@ -683,11 +765,12 @@ function handle(room, pid, msg, ws) {
         g.faceupPlayer = msg.id;
         g.history.push({ type: 'plotUse', quest: g.quest, card: 'we_found_you', by: pid, target: msg.id });
         event(room, { type: 'plotUse', card: 'we_found_you', by: pid, target: msg.id });
-        g.phase = 'quest';
+        g.plotEndsAt = null; clearPhaseTimer(room); g.phase = 'quest';
       } else if (msg.card === 'ambush' && g.phase === 'plot_ambush') {
         if (msg.pass) {
           g.plotWaitHolders = (g.plotWaitHolders || []).filter((id) => id !== pid);
           if (!g.plotWaitHolders.length) {
+            g.plotEndsAt = null; clearPhaseTimer(room);
             if (room.settings.trapper) g.phase = 'trapper'; else finishQuest(room, g._pendingExcal || null);
           }
           break;
@@ -699,6 +782,7 @@ function handle(room, pid, msg, ws) {
         g.history.push({ type: 'plotUse', quest: g.quest, card: 'ambush', by: pid, target: msg.id });
         g.plotWaitHolders = (g.plotWaitHolders || []).filter((id) => id !== pid || hand.some((c) => c.type === 'ambush'));
         if (!g.plotWaitHolders.length) {
+          g.plotEndsAt = null; clearPhaseTimer(room);
           if (room.settings.trapper) g.phase = 'trapper'; else finishQuest(room, g._pendingExcal || null);
         }
       }
@@ -726,6 +810,16 @@ function handle(room, pid, msg, ws) {
     case 'suggest': // 坏人在刺杀环节标记怀疑对象，仅坏人可见
       if (!g || g.phase !== 'assassin' || !evilNow(room, pid)) return;
       g.evilSuggest[pid] = msg.id; break;
+    case 'earlyAssassinate': { // 刺客在局中随时提前开刺
+      if (!g || ['lobby', 'recruit', 'assassin', 'end'].includes(g.phase)) return;
+      if (room.roles[pid] !== 'assassin' || !evilNow(room, pid)) return err(ws, '只有刺客本人能提前开刺');
+      clearSpeech(room);
+      g.voteEndsAt = null;
+      g.ladyEndsAt = null;
+      g.earlyAssassin = true;
+      enterAssassin(room);
+      break;
+    }
     case 'assassinate': {
       if (!g || g.phase !== 'assassin' || g.assassinId !== pid) return;
       doAssassinate(room, msg.id, ws, msg); break;
@@ -737,7 +831,7 @@ function handle(room, pid, msg, ws) {
 
 function applySettings(room, s) {
   if ('sorcerer' in s) { s.good_sorcerer = s.evil_sorcerer = !!s.sorcerer; } // 兼容旧版成对开关
-  for (const k of [...OPT_GOOD, ...OPT_EVIL, 'messengers', 'lady', 'excalibur', 'trapper', 'plot']) if (k in s) room.settings[k] = !!s[k];
+  for (const k of [...OPT_GOOD, ...OPT_EVIL, 'messengers', 'lady', 'excalibur', 'trapper', 'plot', 'noConsecQuest']) if (k in s) room.settings[k] = !!s[k];
   if ('leaderMode' in s) room.settings.leaderMode = s.leaderMode === 'random' ? 'random' : 'seq';
   if ('clericTiming' in s) room.settings.clericTiming = s.clericTiming === 'propose' ? 'propose' : 'start';
   if ('lancelot' in s) room.settings.lancelot = [0, 1, 2, 3].includes(+s.lancelot) ? +s.lancelot : 0;
@@ -745,6 +839,7 @@ function applySettings(room, s) {
   if ('recruitSecs' in s) room.settings.recruitSecs = Math.max(0, Math.min(900, parseInt(s.recruitSecs) || 0));
   if ('ladySecs' in s) room.settings.ladySecs = Math.max(0, Math.min(900, parseInt(s.ladySecs) || 0));
   if ('voteSecs' in s) room.settings.voteSecs = Math.max(0, Math.min(900, parseInt(s.voteSecs) || 0));
+  if ('plotSecs' in s) room.settings.plotSecs = Math.max(0, Math.min(900, parseInt(s.plotSecs) || 0));
   if ('teamSizes' in s) room.settings.teamSizes = Array.isArray(s.teamSizes) && s.teamSizes.length === 5 ? s.teamSizes.map((x) => Math.max(1, Math.min(30, parseInt(x) || 1))) : null;
   if ('speechSecs' in s) room.settings.speechSecs = Math.max(15, Math.min(600, parseInt(s.speechSecs) || 90));
 }
@@ -760,7 +855,7 @@ function finishVote(room, auto = false) {
   clearSpeech(room);
   if (ok) {
     const kh = hasPlotHolders(room, 'king_returns');
-    if (kh.length) { g.plotWaitHolders = kh; g.phase = 'plot_vote'; return; }
+    if (kh.length) { g.plotWaitHolders = kh; g.phase = 'plot_vote'; armPlotTimer(room); return; }
     nextAfterVotePass(room);
   } else {
     g.rejects++;
@@ -798,6 +893,7 @@ function finishQuest(room, excal) {
   let success = fails < need;
   if (magics % 2 === 1) success = !success; // 魔法牌反转结果（两张互相抵消）
   g.results.push({ success, fails, magics, msgGood, msgEvil, rogueGood, rogueEvil });
+  g.lastQuestTeam = [...g.team];
   const rec = {
     type: 'quest', quest: g.quest, team: g.team, fails, rawFails, magics, msgGood, msgEvil, msgAdjust,
     rogueGood, rogueEvil, watchTarget: g.watchTarget || null, trapperExcluded: g.trapperDiscarded || null,
@@ -877,7 +973,7 @@ function enterAssassin(room) {
 }
 function doAssassinate(room, id, ws, msg = {}) {
   const g = room.game;
-  const prefix = msg.auto ? '超时随机：' : '';
+  const prefix = (msg.auto ? '超时随机：' : '') + (g.earlyAssassin ? '刺客提前开刺 · ' : '');
   if (msg.mode === 'messengers' && room.settings.messengers) {
     const ids = [...new Set(Array.isArray(msg.ids) ? msg.ids : [])].map((x) => room.players.find((p) => p.id === x)).filter(Boolean);
     if (ids.length !== 2 || ids.some((t) => evilNow(room, t.id))) return err(ws, '请选两名好人阵营的玩家作为双信使目标');
@@ -928,6 +1024,7 @@ function godAction(room, msg, ws) {
   else if (a === 'lobby') { clearSpeech(room); clearPhaseTimer(room); room.game = null; room.roles = {}; }
   else if (a === 'start') { const e = startGame(room); if (e) return err(ws, e); }
   else if (a === 'settings') applySettings(room, msg.settings || {});
+  else if (a === 'seat') { if (!swapSeats(room, msg.a, msg.b)) return err(ws, '此时不能调换这两个座位'); }
   else if (!g) return err(ws, '游戏还没开始');
   else if (a === 'leader' && p) { g.leaderIdx = room.players.indexOf(p); if (g.phase === 'vote') { clearPhaseTimer(room); g.voteEndsAt = null; g.phase = 'propose'; g.votes = {}; } clearSpeech(room); }
   else if (a === 'role' && p && ROLE_NAME[msg.role]) room.roles[p.id] = msg.role;
@@ -937,6 +1034,7 @@ function godAction(room, msg, ws) {
     if (!g.results.length) return err(ws, '还没有任务结果');
     g.results.pop(); g.quest = g.results.length;
     const i = g.history.map((h) => h.type).lastIndexOf('quest'); if (i >= 0) g.history.splice(i, 1);
+    const prevQ = [...g.history].reverse().find((h) => h.type === 'quest'); g.lastQuestTeam = prevQ ? [...prevQ.team] : [];
     g.questCards = {}; delete g.winner; delete g.reason; delete g.assassinTarget;
     clearPhaseTimer(room); g.voteEndsAt = null; g.ladyEndsAt = null; g.recruitEndsAt = null; g.assassinEndsAt = null;
     g.phase = 'propose'; g.team = []; g.votes = {};
@@ -956,10 +1054,10 @@ function godAction(room, msg, ws) {
     else if (g.phase === 'lady') { clearPhaseTimer(room); g.ladyEndsAt = null; g.quest++; nextLeader(room); enterPropose(room, true); }
     else if (g.phase === 'watch') enterPreQuestOrQuest(room);
     else if (g.phase === 'trapper') { g.trapperDiscarded = g.team[0]; finishQuest(room, g._pendingExcal || null); }
-    else if (g.phase === 'plot_deal') { g.plotPending = []; g.plotAction = null; g.phase = 'propose'; }
-    else if (g.phase === 'plot_vote') nextAfterVotePass(room);
-    else if (g.phase === 'plot_prequest') g.phase = 'quest';
-    else if (g.phase === 'plot_ambush') { if (room.settings.trapper) g.phase = 'trapper'; else finishQuest(room, g._pendingExcal || null); }
+    else if (g.phase === 'plot_deal') { g.plotPending = []; g.plotAction = null; g.plotEndsAt = null; clearPhaseTimer(room); g.phase = 'propose'; }
+    else if (g.phase === 'plot_vote') { g.plotWaitHolders = []; g.plotEndsAt = null; clearPhaseTimer(room); nextAfterVotePass(room); }
+    else if (g.phase === 'plot_prequest') { g.plotWaitHolders = []; g.plotEndsAt = null; clearPhaseTimer(room); g.phase = 'quest'; }
+    else if (g.phase === 'plot_ambush') { g.plotWaitHolders = []; g.plotEndsAt = null; clearPhaseTimer(room); if (room.settings.trapper) g.phase = 'trapper'; else finishQuest(room, g._pendingExcal || null); }
     else if (g.phase === 'recruit') enterAssassin(room);
   } else if (a === 'swapLancelot') { g.lancelotSwapped = !g.lancelotSwapped; }
   else if (a === 'toAssassin') { clearSpeech(room); enterAssassin(room); }
@@ -1116,7 +1214,7 @@ setInterval(() => wss.clients.forEach((c) => {
 function restoreRoom(r) {
   const room = { ...r, gods: new Set(), watchers: new Set(), players: r.players.map((p) => ({ ...p, ws: null })) };
   if (room.game && room.game.speech && room.game.speech.endsAt) armSpeechTimer(room);
-  if (room.game && ['vote', 'lady', 'recruit', 'assassin'].includes(room.game.phase)) armPhaseTimer(room);
+  if (room.game && ['vote', 'lady', 'recruit', 'assassin', 'plot_deal', 'plot_vote', 'plot_prequest', 'plot_ambush'].includes(room.game.phase)) armPhaseTimer(room);
   return room;
 }
 function applySnapshot(arr, onlyIdle) {

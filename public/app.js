@@ -69,7 +69,8 @@ function connect(force) {
     if (m.t === 'state') {
       const prev = S;
       S = m.s; clockSkew = S.now - Date.now();
-      if (prev && (prev.phase !== S.phase || prev.quest !== S.quest || prev.viewAs !== S.viewAs)) { sel.clear(); excalPick = null; }
+      if (prev && (prev.phase !== S.phase || prev.quest !== S.quest || prev.viewAs !== S.viewAs)) { sel.clear(); excalPick = null; if (avMode === 'mark') avMode = 'pick'; }
+      if (S.phase === 'end' || S.phase === 'lobby' || !prev || prev.gameId !== S.gameId) { avMode = 'pick'; seatPick = null; markPaletteOpen = false; markBrush = 'cycle'; }
       if (S.phase === 'propose' && S.leader === S.me && (!prev || prev.leader !== S.me || prev.phase !== 'propose')) vibrate([80, 60, 80]);
       if (S.speech && S.speech.order[S.speech.idx] === S.me && (!prev || !prev.speech || prev.speech.idx !== S.speech.idx)) vibrate(200);
       if (prev && prev.gameId === S.gameId && (S.bellSeq || 0) > (prev.bellSeq || 0)) bell();
@@ -258,6 +259,8 @@ function lobbyView() {
     <label class="ck">🗡️ 刺杀时限 <select style="width:auto" ${host ? '' : 'disabled'} onchange="setS({assassinSecs:+this.value})">${[0, 60, 120, 180, 300].map((s) => `<option value="${s}" ${(st.assassinSecs ?? 120) === s ? 'selected' : ''}>${s ? s / 60 + ' 分钟' : '不限时'}</option>`).join('')}</select></label>
     ${st.untrustworthy ? `<label class="ck">⚖️ 招募时限 <select style="width:auto" ${host ? '' : 'disabled'} onchange="setS({recruitSecs:+this.value})">${[0, 30, 60, 90, 120, 180].map((s) => `<option value="${s}" ${(st.recruitSecs ?? 60) === s ? 'selected' : ''}>${s ? (s >= 60 ? s / 60 + ' 分钟' : s + ' 秒') : '不限时'}</option>`).join('')}</select></label>` : ''}
     ${st.lady ? `<label class="ck">🧜‍♀️ 仙女时限 <select style="width:auto" ${host ? '' : 'disabled'} onchange="setS({ladySecs:+this.value})">${[0, 30, 45, 60, 90, 120].map((s) => `<option value="${s}" ${(st.ladySecs ?? 60) === s ? 'selected' : ''}>${s ? (s >= 60 ? s / 60 + ' 分钟' : s + ' 秒') : '不限时'}</option>`).join('')}</select></label>` : ''}
+    ${st.plot ? `<label class="ck">🃏 阴谋卡时限 <select style="width:auto" ${host ? '' : 'disabled'} onchange="setS({plotSecs:+this.value})">${[0, 15, 30, 45, 60, 90, 120].map((s) => `<option value="${s}" ${(st.plotSecs ?? 45) === s ? 'selected' : ''}>${s ? (s >= 60 ? s / 60 + ' 分钟' : s + ' 秒') : '不限时'}</option>`).join('')}</select></label>` : ''}
+    ${ck('noConsecQuest', '🚫 连续两轮不能上车（上一轮出过任务的队员下一轮休息）')}
     <label class="ck">⏱ 每人发言时长 <select style="width:auto" ${host ? '' : 'disabled'} onchange="setS({speechSecs:+this.value})">${[30, 60, 90, 120, 180, 300].map((s) => `<option value="${s}" ${st.speechSecs === s ? 'selected' : ''}>${s >= 60 ? s / 60 + ' 分钟' : s + ' 秒'}</option>`).join('')}</select></label>
     <label class="ck">${ic('crown')} 队长轮换 <select style="width:auto" ${host ? '' : 'disabled'} onchange="setS({leaderMode:this.value})"><option value="seq" ${st.leaderMode !== 'random' ? 'selected' : ''}>按座位顺序</option><option value="random" ${st.leaderMode === 'random' ? 'selected' : ''}>洗牌轮换</option></select></label>
     ${st.cleric ? `<label class="ck">${ic('eye')} 牧师查验 <select style="width:auto" ${host ? '' : 'disabled'} onchange="setS({clericTiming:this.value})"><option value="start" ${st.clericTiming !== 'propose' ? 'selected' : ''}>开局查首任队长</option><option value="propose" ${st.clericTiming === 'propose' ? 'selected' : ''}>首次发车后查发车的队长</option></select></label>` : ''}</div>
@@ -298,14 +301,26 @@ function togPick(k) {
 const WIDE = () => matchMedia('(hover: hover) and (pointer: fine)').matches && innerWidth >= 700; // 电脑
 function cardClick(el, key) { if (WIDE()) showDetail(key, el.querySelector('img')); else el.classList.toggle('on'); }
 function detailHtml(key) {
-  if (key.startsWith('item:')) { const I = ITEMS[key.slice(5)]; return `<h3>${I.emo} ${I.name}</h3><p>${I.desc}</p>${I.when ? `<p class="when"><b>何时使用：</b>${I.when}</p>` : ''}`; }
+  if (key.startsWith('plot:')) {
+    const id = key.slice(5), C = PLOT_CARDS[id];
+    if (!C) return '';
+    return `<h3>🃏 ${C.name}</h3><div class="side">${C.kind}</div><p>${C.desc}</p><p class="when"><b>机制总览：</b>${ITEMS.plot.when}</p>`;
+  }
+  if (key.startsWith('item:')) {
+    const id = key.slice(5), I = ITEMS[id];
+    let h = `<h3>${I.emo} ${I.name}</h3><p>${I.desc}</p>${I.when ? `<p class="when"><b>何时使用：</b>${I.when}</p>` : ''}`;
+    if (id === 'plot' && window.PLOT_CARDS) {
+      h += `<h4>9 种阴谋卡一览</h4><ul class="plot-list">${Object.values(PLOT_CARDS).map((c) => `<li><b>「${c.name}」</b><small>（${c.kind}）</small>：${c.desc}</li>`).join('')}</ul>`;
+    }
+    return h;
+  }
   const R = ROLES[key]; if (!R) return '';
   return `<h3>${R.emo} ${R.name}</h3><div class="side ${R.side}">${R.side === 'good' ? '正义阵营' : '邪恶阵营'}</div>
     <p><b>你知道：</b>${R.know}</p>${R.when ? `<p class="when"><b>何时生效：</b>${R.when}</p>` : ''}<p><b>目标：</b>${R.goal}</p><p><b>玩法建议：</b></p><ul>${R.tips.map((t) => `<li>${t}</li>`).join('')}</ul>`;
 }
 function showDetail(key, from) {
-  const src = key.startsWith('item:') ? `img/items/${key.slice(5)}.webp` : img(key);
-  const name = key.startsWith('item:') ? ITEMS[key.slice(5)].name : ROLES[key].name;
+  const src = key.startsWith('plot:') ? 'img/items/plot.webp' : key.startsWith('item:') ? `img/items/${key.slice(5)}.webp` : img(key);
+  const name = key.startsWith('plot:') ? ((window.PLOT_CARDS && PLOT_CARDS[key.slice(5)]?.name) || '阴谋卡') : key.startsWith('item:') ? ITEMS[key.slice(5)].name : ROLES[key].name;
   zoomImg(src, name, detailHtml(key), from);
 }
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -571,8 +586,11 @@ function infoCard() {
     }).filter(Boolean);
     bits.push(`<div><b>🃏 阴谋卡（牌库余 ${S.plot.deckLeft}）：</b>${holders.length ? holders.join('；') : '无人持有'}</div>`);
   }
+  if (S.settings.noConsecQuest) {
+    bits.push(`<div><b>🚫 连续限制：</b>禁止连续两轮上车${S.lastQuestTeam && S.lastQuestTeam.length ? ` · 本轮休息：${S.lastQuestTeam.map(nm).join('、')}` : ''}</div>`);
+  }
   if (S.revealed && S.revealed.length) bits.push(`<div style="color:var(--evil)"><b>📢 暴露者公开：</b>${S.revealed.map(nm).join('、')} 是坏人</div>`);
-  return bits.length ? `<div class="card" style="font-size:13px;line-height:1.7"><details ${infoOpen ? 'open' : ''} ontoggle="infoOpen=this.open"><summary>ℹ️ 局面信息</summary>${bits.join('')}</details></div>` : '';
+  return bits.length ? `<div class="card infocard"><details ${infoOpen ? 'open' : ''} ontoggle="infoOpen=this.open"><summary>ℹ️ 局面信息</summary>${bits.join('')}</details></div>` : '';
 }
 let infoOpen = true;
 
@@ -582,16 +600,31 @@ function voteMatrix() {
   if (!votes.length) return '';
   const qres = {}; S.history.filter((x) => x.type === 'quest').forEach((x) => (qres[x.quest] = x));
   return `<div class="card"><h3>📊 票型表</h3><div class="mx"><table><tr><th>玩家</th>${votes.map((v) => `<th class="${v.ok ? 'ok' : 'no'}">${v.quest + 1}-${v.attempt}<br>${v.ok ? '通过' : '否决'}</th>`).join('')}</tr>
-  ${S.players.map((p) => `<tr><td class="m${marks().m[p.id] || ''}">${MK[marks().m[p.id]] ? MK[marks().m[p.id]].e : ''}${seat(p.id)} ${avH(p.avatar, 'mini')}${esc(p.name)}</td>${votes.map((v) => `<td class="${v.team.includes(p.id) ? 'tm' : ''}">${v.leader === p.id ? '👑' : ''}<span class="${v.votes[p.id] ? 'y' : 'n'}">${v.votes[p.id] ? '✓' : '✗'}</span></td>`).join('')}</tr>`).join('')}
+  ${S.players.map((p) => { const m = marks().m[p.id], mt = markMeta(m); return `<tr><td class="${mkCls(m, 'm')}">${mt ? mt.e : ''}${seat(p.id)} ${avH(p.avatar, 'mini')}${esc(p.name)}</td>${votes.map((v) => `<td class="${v.team.includes(p.id) ? 'tm' : ''}">${v.leader === p.id ? '👑' : ''}<span class="${v.votes[p.id] ? 'y' : 'n'}">${v.votes[p.id] ? '✓' : '✗'}</span></td>`).join('')}</tr>`; }).join('')}
   <tr><td class="mute">任务</td>${votes.map((v) => { const q = v.ok && qres[v.quest]; return `<td>${q ? (q.success ? '🔵' : '🔴') + q.fails + '败' + (q.magics ? q.magics + '✨' : '') : ''}</td>`; }).join('')}</tr></table></div>
   <div class="mute">绿色底色 = 在车上的队员 · 👑 = 队长 · ✓同意 ✗反对 · 列名「2-3」= 第2轮第3次组队</div></div>`;
 }
 
 // ---------- 推理标记（只存在自己手机上） ----------
 // 点头像：循环标记 好人 → 坏人 → 像梅林 → 存疑 → 清除；长按头像再点另一个人：标记同边 / 互踩
-const MK = { good: { e: '🔵', t: '好人' }, evil: { e: '🔴', t: '坏人' }, merlin: { e: '🧙', t: '像梅林' }, unsure: { e: '❓', t: '存疑' } };
+const MK = {
+  good: { e: '🔵', t: '好人', side: 'g', cls: 'good' },
+  evil: { e: '🔴', t: '坏人', side: 'e', cls: 'evil' },
+  merlin: { e: '🧙', t: '像梅林', side: 'g', cls: 'merlin' },
+  unsure: { e: '❓', t: '存疑', side: null, cls: 'unsure' },
+};
 const MK_ORDER = [undefined, 'good', 'evil', 'merlin', 'unsure'];
-let linkFrom = null, pressT = null, swallowClick = false;
+function markMeta(k) {
+  if (!k) return null;
+  if (MK[k]) return MK[k];
+  const r = window.ROLES && ROLES[k];
+  return r ? { e: r.emo, t: r.name, side: r.side === 'evil' ? 'e' : 'g', cls: r.side === 'evil' ? 'evil' : 'good', isRole: true } : null;
+}
+function mkCls(k, pfx = 'mk-') {
+  const m = markMeta(k);
+  return m && m.cls ? pfx + m.cls : '';
+}
+let linkFrom = null, pressT = null, swallowClick = false, avMode = 'pick', markBrush = 'cycle', markPaletteOpen = false, markAllRoles = false;
 const mkKey = () => `marks_${S.code}_${S.gameId}${S.viewAs ? '_' + S.viewAs : ''}`;
 function marks() {
   if (!S || !S.gameId) return { m: {}, r: [] };
@@ -599,8 +632,8 @@ function marks() {
 }
 function saveMarks(x) { localStorage[mkKey()] = JSON.stringify(x); render(); }
 function avMark(p, i) {
-  const m = S.gameId && !WATCH ? marks().m[p.id] : null;
-  return `<span class="av ${m ? 'mk-' + m : ''} ${linkFrom === p.id ? 'linking' : ''}" ${S.gameId && !WATCH ? `data-av="${p.id}"` : ''}>${avH(p.avatar)}<span class="seat">${i + 1}</span>${m ? `<span class="mkb">${MK[m].e}</span>` : ''}</span>`;
+  const m = S.gameId && !WATCH ? marks().m[p.id] : null, mt = markMeta(m);
+  return `<span class="av ${mkCls(m)} ${linkFrom === p.id ? 'linking' : ''}" ${S.gameId && !WATCH ? `data-av="${p.id}"` : ''}>${avH(p.avatar)}<span class="seat">${i + 1}</span>${mt ? `<span class="mkb" title="${esc(mt.t)}">${mt.e}</span>` : ''}</span>`;
 }
 function relChips(id) {
   if (!S.gameId || WATCH) return '';
@@ -610,8 +643,17 @@ function relChips(id) {
   }).join('');
 }
 function cycleMark(id) {
-  const x = marks(); const n = MK_ORDER[(MK_ORDER.indexOf(x.m[id]) + 1) % MK_ORDER.length];
-  if (n) x.m[id] = n; else delete x.m[id];
+  const x = marks();
+  if (markBrush === 'clear') {
+    delete x.m[id];
+  } else if (markBrush !== 'cycle' && markMeta(markBrush)) {
+    if (x.m[id] === markBrush) delete x.m[id];
+    else x.m[id] = markBrush;
+  } else {
+    const cur = MK[x.m[id]] ? x.m[id] : undefined;
+    const n = MK_ORDER[(MK_ORDER.indexOf(cur) + 1) % MK_ORDER.length];
+    if (n) x.m[id] = n; else delete x.m[id];
+  }
   saveMarks(x);
 }
 function setRel(a, b, k) {
@@ -629,7 +671,7 @@ function askRel(a, b) {
 // 根据关系推一步：同边的人应该同阵营，互踩的人应该不同阵营；发现矛盾就提示
 function deductions() {
   const x = marks(), out = [];
-  const side = (m) => (m === 'good' || m === 'merlin' ? 'g' : m === 'evil' ? 'e' : null);
+  const side = (m) => { const mt = markMeta(m); return mt ? mt.side : null; };
   const word = (s) => (s === 'g' ? '好人' : '坏人'), flip = (s) => (s === 'g' ? 'e' : 'g');
   for (const r of x.r) {
     const sa = side(x.m[r.a]), sb = side(x.m[r.b]), A = `${seat(r.a)}号`, B = `${seat(r.b)}号`;
@@ -641,7 +683,7 @@ function deductions() {
       out.push(`💡 ${other}和${by}${r.k === 'same' ? '同边' : '互踩'} → ${other}可能是${word(r.k === 'same' ? known : flip(known))}`);
     }
   }
-  const evilN = Object.values(x.m).filter((m) => m === 'evil').length;
+  const evilN = Object.values(x.m).filter((m) => side(m) === 'e').length;
   const total = S.evilTotal;
   if (evilN > total) out.push(`⚠️ 你标了 ${evilN} 个坏人，但本局只有 ${total} 个`);
   return out;
@@ -649,13 +691,14 @@ function deductions() {
 function notesPanel() {
   if (!S.gameId) return '';
   const x = marks(), n = Object.keys(x.m).length + x.r.length, d = deductions();
-  return `<div class="card"><h3>🕵️ 我的推理</h3><div class="mute">只保存在你的手机上，别人看不到。<b>点头像</b>循环标记：🔵好人 → 🔴坏人 → 🧙像梅林 → ❓存疑 → 清除；<b>长按头像</b>再点另一个人，可以标记 🔗同边 或 ⚔️互踩。</div>
+  return `<div class="card"><h3>🕵️ 我的推理</h3><div class="mute">只保存在你的手机上，别人看不到。<b>点头像</b>可循环标 🔵好人 / 🔴坏人 / 🧙像梅林 / ❓存疑，也可点圆桌上方 <b>🎭 标身份</b> 挑任一具体角色直接印到头像上；<b>长按头像</b>再点另一个人标 🔗同边 / ⚔️互踩。</div>
   ${d.length ? `<div style="margin-top:8px;font-size:13px;line-height:1.7">${d.map(esc).join('<br>')}</div>` : ''}
   ${n ? `<button class="sm sec" onclick="if(confirm('清空本局所有标记？')){localStorage.removeItem(mkKey());render()}">清空标记</button>` : ''}</div>`;
 }
 // 头像上的点击 / 长按（捕获阶段拦截，避免同时触发选队员）
 function avDown(e) {
   if (typeof throwOpen !== 'undefined' && throwOpen) return;
+  if (avMode === 'seat') return;
   const el = e.target.closest && e.target.closest('[data-av]'); if (!el) return;
   const id = el.dataset.av; clearTimeout(pressT); swallowClick = false;
   pressT = setTimeout(() => {
@@ -675,8 +718,14 @@ document.addEventListener('click', (e) => {
   e.stopPropagation(); e.preventDefault();
   if (swallowClick) { swallowClick = false; return; }
   const id = el.dataset.av;
+  if (avMode === 'seat' && S.gameId && S.phase !== 'end' && S.me) {
+    linkFrom = null;
+    if (!seatPick) { seatPick = id; return render(); }
+    if (seatPick !== id) send({ t: 'seat', a: seatPick, b: id });
+    seatPick = null; render(); return;
+  }
   if (linkFrom) { if (linkFrom === id) { linkFrom = null; render(); } else askRel(linkFrom, id); return; }
-  if (selMode()) tog(id); else cycleMark(id);
+  if (selMode() && avMode !== 'mark') tog(id); else cycleMark(id);
 }, true);
 document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('[data-av]')) e.preventDefault(); });
 
@@ -702,10 +751,20 @@ function maybeEvent() {
     const pn = (window.PLOT_CARDS && PLOT_CARDS[e.card]?.name) || e.card;
     h = `${itemTile('plot', pn, PLOT_CARDS[e.card]?.desc)}<h3 style="margin:0">🃏 阴谋卡 · ${esc(pn)}</h3><p>${nm(e.by)} 使用了「${esc(pn)}」${e.target ? `（目标：${nm(e.target)}）` : ''}。</p>`;
   } else {
-    const cards = Array(Math.max(1, e.team.length - (e.trapperExcluded ? 1 : 0))).fill('s');
-    for (let i = 0; i < (e.rawFails ?? e.fails); i++) if (i < cards.length) cards[cards.length - 1 - i] = 'f';
-    for (let i = 0; i < (e.magics || 0); i++) if (i < cards.length) cards[i] = 'm';
-    cards.sort(() => Math.random() - 0.5);
+    const total = Math.max(1, e.team.length - (e.trapperExcluded ? 1 : 0));
+    const rawF = Math.min(total, e.rawFails ?? e.fails ?? 0);
+    const evMsgs = Math.min(rawF, e.msgEvil || 0);
+    const magics = Math.min(total - rawF, e.magics || 0);
+    const gdMsgs = Math.min(Math.max(0, total - rawF - magics), e.msgGood || 0);
+    const cards = [
+      ...Array(gdMsgs).fill('gs'),
+      ...Array(Math.max(0, total - rawF - magics - gdMsgs)).fill('s'),
+      ...Array(magics).fill('m'),
+      ...Array(evMsgs).fill('ef'),
+      ...Array(Math.max(0, rawF - evMsgs)).fill('f'),
+    ].sort(() => Math.random() - 0.5);
+    const cardPic = { s: 'quest_success', f: 'quest_fail', m: 'quest_magic', gs: 'quest_msg_good', ef: 'quest_msg_evil' };
+    const cardLbl = { s: '成功', f: '失败', m: '魔法', gs: '好信件', ef: '坏信件' };
     const ex = (e.excal ? `<div class="mute center">🔱 ${nm(e.excal.holder)} ${e.excal.target ? `用王者之剑翻转了 ${nm(e.excal.target)} 的牌` : '没有使用王者之剑'}</div>` : '')
       + (e.trapperExcluded ? `<div class="mute center">🕸️ 队长已偷看并弃掉了 ${nm(e.trapperExcluded)} 的牌</div>` : '')
       + (e.faceup && e.faceup.card ? `<div class="mute center">🔍 明牌出牌：${nm(e.faceup.id)} 亮出了「${CARD[e.faceup.card]?.t || e.faceup.card}」</div>` : '');
@@ -718,7 +777,7 @@ function maybeEvent() {
     ].filter(Boolean).join(' · ');
     h = ex + `<h3 style="margin:0;color:${e.success ? 'var(--good)' : 'var(--evil)'}">第 ${e.quest + 1} 轮任务${e.success ? '成功 🔵' : '失败 🔴'}</h3>
     <div class="mute" style="margin:6px 0">队员：${e.team.map(nm).join('、')}</div>
-    <div class="cards">${cards.map((c, i) => `<div class="qc art-result" style="animation-delay:${i * 0.15}s">${itemPicture(c === 'm' ? 'quest_magic' : c === 'f' ? 'quest_fail' : 'quest_success')}<span>${c === 's' ? '成功' : c === 'f' ? '失败' : '魔法'}</span></div>`).join('')}</div>
+    <div class="cards">${cards.map((c, i) => `<div class="qc art-result" style="animation-delay:${i * 0.15}s">${itemPicture(cardPic[c])}<span>${cardLbl[c]}</span></div>`).join('')}</div>
     <div class="center">${e.fails} 张失败${e.magics ? ` · ${e.magics} 张魔法（${e.magics % 2 ? '结果被反转' : '互相抵消'}）` : ''}${extraLine ? '<br>' + extraLine : ''}${e.need === 2 ? '<br>本轮需要 2 张失败才算失败' : ''}</div>`;
   }
   vibrate(100);
@@ -730,6 +789,11 @@ function maybeEvent() {
 const WATCH = new URLSearchParams(location.search).get('watch');
 const SPEC = (() => { const q = new URLSearchParams(location.search); return q.get('spec') && q.get('name') ? { code: q.get('spec'), name: q.get('name') } : null; })();
 if (WATCH) document.body.classList.add('tv');
+function earlyAssassinatePrompt() {
+  if (!S || !S.myRole || S.myRole.role !== 'assassin' || !S.myRole.evilNow) return;
+  if (['lobby', 'recruit', 'assassin', 'end'].includes(S.phase)) return;
+  $('#modal').innerHTML = `<div class="modal" onclick="if(event.target===this)closeModal()"><div class="box"><h3 style="margin:0 0 8px;color:#ff8a85">🗡️ 刺客提前开刺</h3><p style="line-height:1.6">确定现在亮明刺客与全体坏人身份，跳过剩余轮次<b>直接进入刺杀环节</b>吗？</p><p class="mute" style="font-size:12.5px">若刺中梅林（或双信使局猜中两名好信使）坏人直接获胜；没刺中则直接判好人获胜。</p><div class="row" style="margin-top:12px"><button class="sec" onclick="closeModal()">再想想</button><button class="evil" onclick="closeModal();send({t:'earlyAssassinate'})">确认立刻开刺</button></div></div></div>`;
+}
 function tvView() {
   if (!S) return `${BRAND}<div class="banner">${online ? `正在进入房间 ${esc(WATCH)}…` : '连接中…'}</div>`;
   const joinUrl = location.origin + '/?r=' + S.code;
@@ -754,7 +818,7 @@ function tvView() {
   else if (S.phase === 'trapper') banner = `🕸️ 队长 ${nm(S.leader)} 正在挑选并弃掉 1 张任务牌`;
   else if (S.phase === 'lady') banner = `🧜‍♀️ ${nm(S.lady.holder)} 正在使用湖中仙女`;
   else if (S.phase === 'recruit') banner = `⚖️ 招募阶段：好人完成 3 次任务，刺客正在寻找不可信的仆人`;
-  else if (S.phase === 'assassin') banner = `🗡️ 刺杀环节：好人完成 3 次任务，${nm(S.assassin)} 正在寻找${S.canKillMessengers ? '梅林或双信使' : '梅林'}`;
+  else if (S.phase === 'assassin') banner = `🗡️ ${S.earlyAssassin ? '刺客提前开刺！' : '刺杀环节：好人完成 3 次任务，'}${nm(S.assassin)} 正在寻找${S.canKillMessengers ? '梅林或双信使' : '梅林'}`;
   else if (S.phase === 'end') banner = `${S.soloWinner ? '🏆 游侠独自获胜' : S.winner === 'good' ? '🏆 正义阵营获胜' : '😈 邪恶阵营获胜'} · ${esc(S.reason)}`;
   const bstyle = S.phase === 'end' ? `background:${S.winner === 'good' ? 'var(--good)' : 'var(--evil)'};color:#fff` : (S.phase === 'assassin' || S.phase === 'recruit') ? 'background:#5e1d1d;color:#fff' : '';
   // 大屏：左边是放大的圆桌（中间大沙漏/大字），右边是任务进度和票型
@@ -770,7 +834,7 @@ function lobbyRoleList() {
   if (st.lancelot) names.push(`⚜️兰斯洛特（规则${st.lancelot}）`);
   if (st.messengers) names.push('📜信使(3人)');
   if (st.lady) names.push('🧜‍♀️湖中仙女'); if (st.excalibur) names.push('🔱王者之剑');
-  if (st.trapper) names.push('🕸️陷阱师'); if (st.plot) names.push('🃏阴谋卡');
+  if (st.trapper) names.push('🕸️陷阱师'); if (st.plot) names.push('🃏阴谋卡'); if (st.noConsecQuest) names.push('🚫不连上车');
   return names.join('　') + `<div class="mute">每人发言 ${st.speechSecs} 秒</div>`;
 }
 

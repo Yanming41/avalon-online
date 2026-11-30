@@ -124,6 +124,17 @@ function whyNot(id) {
   }
   if (S.phase === 'plot_prequest' && !S.team.includes(id)) return '只能选车上的队员';
   if (S.phase === 'plot_ambush' && (!S.team.includes(id) || (S.plot.ambushed || []).includes(id))) return S.team.includes(id) ? '该队员本轮已被伏击过' : '只能选车上的队员';
+  if (S.phase === 'propose' && S.settings.noConsecQuest && S.lastQuestTeam && S.lastQuestTeam.length) {
+    const blocked = new Set(S.lastQuestTeam);
+    if (blocked.has(id) && !sel.has(id)) {
+      const need = Math.min(S.players.length, S.teamSizes[S.quest] + (S.settings.trapper ? 1 : 0));
+      const freshCount = S.players.filter((p) => !blocked.has(p.id)).length;
+      const maxRepeats = Math.max(0, need - freshCount);
+      const curRepeats = [...sel].filter((x) => blocked.has(x)).length;
+      if (maxRepeats === 0) return '开启了「连续两轮不能上车」，上轮队员本轮休息';
+      if (curRepeats >= maxRepeats) return `名额不够时最多只能再带 ${maxRepeats} 位上轮队员`;
+    }
+  }
   return null;
 }
 function tog(id) {
@@ -140,8 +151,21 @@ function seatBadges(p) {
   if (p.id === S.leader && S.phase !== 'end') b.push(`<i class="bd lead" title="队长">${ic('crown')}</i>`);
   if (S.lady && S.lady.holder === p.id && S.phase !== 'end') b.push(`<i class="bd lady" title="湖中仙女">${ic('lady')}</i>`);
   if (S.excalibur === p.id) b.push(`<i class="bd exc" title="王者之剑">${ic('sword')}</i>`);
-  if (S.rogue && S.rogue.watchTarget === p.id && !['propose', 'end'].includes(S.phase)) b.push(`<i class="bd lady" title="监视标记">${ic('eye')}</i>`);
+  if (S.rogue && S.rogue.watchTarget === p.id && !['propose', 'end'].includes(S.phase)) b.push(`<i class="bd watch" title="监视标记">${ic('eye')}</i>`);
   return b.join('');
+}
+function seatPlots(p) {
+  if (!S.plot || !S.plot.hands || S.phase === 'end') return '';
+  const hs = S.plot.hands[p.id] || [];
+  if (!hs.length) return '';
+  const wait = (S.plot.waitHolders || []).includes(p.id)
+    || (S.plot.chargeWait || []).includes(p.id)
+    || (S.plot.action && S.plot.action.owner === p.id);
+  return `<div class="seat-plots">${hs.map((c) => {
+    const card = (window.PLOT_CARDS && PLOT_CARDS[c.type]) || {};
+    const name = card.name || c.type;
+    return `<span class="plot-pill ${wait ? 'live' : ''}" title="${esc(card.desc || '')}" onclick="event.stopPropagation();showDetail('plot:${esc(c.type)}',this)">🃏${esc(name)}</span>`;
+  }).join('')}</div>`;
 }
 function seatStatus(p) {
   const onTeam = S.team.includes(p.id) && !['propose', 'plot_deal'].includes(S.phase);
@@ -166,31 +190,75 @@ function seatStatus(p) {
   if (S.evilTeam && S.evilTeam.includes(p.id) && !S.allRoles) return '<span class="st no">坏人</span>';
   return '';
 }
+function markPaletteHtml() {
+  if (typeof markPaletteOpen === 'undefined' || !markPaletteOpen) return '';
+  const mb = typeof markBrush !== 'undefined' ? markBrush : 'cycle';
+  const showAll = typeof markAllRoles !== 'undefined' && markAllRoles;
+  const roleKeys = showAll
+    ? Object.keys(ROLES)
+    : (S.rolesInGame && S.rolesInGame.length ? S.rolesInGame : Object.keys(ROLES));
+  const chip = (k, label, cls = '') => `<button type="button" class="mk-ch ${cls} ${mb === k ? 'on' : ''}" onclick="markBrush='${k}';if(selMode())avMode='mark';render()">${label}</button>`;
+  const roleChips = roleKeys.map((k) => {
+    const r = ROLES[k]; if (!r) return '';
+    const cls = k === 'merlin' ? 'm' : r.side === 'evil' ? 'e' : 'g';
+    return chip(k, `${r.emo} ${r.name}`, cls);
+  }).join('');
+  return `<div class="mk-palette">
+    <div class="mk-row">${chip('cycle', '🔄 循环(🔵🔴🧙❓)')}${chip('good', '🔵 好人', 'g')}${chip('evil', '🔴 坏人', 'e')}${chip('unsure', '❓ 存疑')}${chip('clear', '🧹 清除')}</div>
+    <div class="mk-row">${roleChips}<button type="button" class="mk-ch sec" onclick="markAllRoles=!markAllRoles;render()">${showAll ? '只看本局' : '+ 全部角色'}</button><button type="button" class="mk-ch sec" onclick="markPaletteOpen=false;render()">收起 ▴</button></div>
+  </div>`;
+}
+function tableTools() {
+  if (!S.gameId || WATCH || S.phase === 'end' || !S.me) return '';
+  const lim = selMode(), am = typeof avMode !== 'undefined' ? avMode : 'pick';
+  const mb = typeof markBrush !== 'undefined' ? markBrush : 'cycle';
+  const pal = typeof markPaletteOpen !== 'undefined' && markPaletteOpen;
+  const mInfo = mb !== 'cycle' && mb !== 'clear' && typeof markMeta === 'function' ? markMeta(mb) : null;
+  const brushTxt = mb === 'clear' ? '🧹清除' : mInfo ? `${mInfo.e}${mInfo.t}` : '🔵🔴标身份';
+  const pickNames = { propose: '选队员', plot_deal: S.plot && S.plot.action ? '选目标' : '分阴谋卡', watch: '选监视目标', trapper: '选弃牌目标', lady: '选查验目标', excalibur: '选翻牌目标', recruit: '选招募目标', assassin: '选刺杀目标', plot_prequest: '选明牌目标', plot_ambush: '选伏击目标' };
+  const seatBtn = `<button type="button" class="rt-tab st ${am === 'seat' ? 'on' : ''}" onclick="avMode=avMode==='seat'?'pick':'seat';markPaletteOpen=false;seatPick=null;linkFrom=null;render()">${am === 'seat' ? '✅ 完成调座' : '🪑 调座位'}</button>`;
+  if (!lim) {
+    return `<div class="rt-tools"><button type="button" class="rt-tab mk ${am !== 'seat' && (pal || mb !== 'cycle') ? 'on' : ''}" onclick="avMode='pick';seatPick=null;markPaletteOpen=!markPaletteOpen;render()">🎭 ${brushTxt} ${pal ? '▴' : '▾'}</button>${seatBtn}</div>${am !== 'seat' ? markPaletteHtml() : ''}`;
+  }
+  const lbl = pickNames[S.phase] || '选目标';
+  return `<div class="rt-tools">
+    <button type="button" class="rt-tab ${am === 'pick' ? 'on' : ''}" onclick="avMode='pick';markPaletteOpen=false;seatPick=null;render()">🎯 ${lbl} (${sel.size}/${lim})</button>
+    <button type="button" class="rt-tab mk ${am === 'mark' ? 'on' : ''}" onclick="if(avMode!=='mark'){avMode='mark';markPaletteOpen=true;}else{markPaletteOpen=!markPaletteOpen;}seatPick=null;linkFrom=null;render()">🎭 ${brushTxt} ${pal ? '▴' : '▾'}</button>
+    ${seatBtn}
+  </div>${am === 'mark' ? markPaletteHtml() : ''}`;
+}
 function roundTable(center) {
   const n = S.players.length, sp = S.speech, cur = sp && sp.order[sp.idx];
   const mode = selMode(), mine = marks();
+  const am = typeof avMode !== 'undefined' ? avMode : 'pick';
+  const spick = typeof seatPick !== 'undefined' ? seatPick : null;
+  const pickActive = mode && am === 'pick';
   const size = Math.round((n >= 9 ? 52 : n >= 7 ? 58 : 64) * (WATCH ? 2 : 1));
   const seats = S.players.map((p, i) => {
     const a = -Math.PI / 2 + (2 * Math.PI * i) / n, x = 50 + 41 * Math.cos(a), y = 50 + 41 * Math.sin(a);
     const onTeam = (S.phase === 'propose' ? sel.has(p.id) && S.leader === S.me : S.team.includes(p.id) && !['lady', 'end'].includes(S.phase));
-    const picked = sel.has(p.id) && S.phase !== 'propose';
-    const dis = mode && whyNot(p.id);
+    const picked = am === 'seat' ? spick === p.id : (sel.has(p.id) && S.phase !== 'propose');
+    const dis = pickActive && whyNot(p.id);
+    const canCls = am === 'seat' ? 'can' : (pickActive && !dis ? 'can' : '');
+    const swapCls = am === 'seat' && spick === p.id ? 'swap' : '';
     const sug = S.evilSuggest ? Object.values(S.evilSuggest).filter((x) => x === p.id).length : 0;
     const role = S.allRoles && S.allRoles.find((r) => r.id === p.id);
-    const mk = mine.m[p.id];
+    const mk = mine.m[p.id], mInfo = typeof markMeta === 'function' ? markMeta(mk) : (MK && MK[mk]);
+    const mkClass = typeof mkCls === 'function' ? mkCls(mk) : (mk ? 'mk-' + mk : '');
     const face = role && S.phase === 'end'
       ? `<img class="crest portrait-face" src="${img(role.art)}" onerror="this.onerror=null;this.src='${img(role.role)}'" alt="">`
       : avH(p.avatar);
-    return `<div data-pid="${p.id}" class="seat ${p.online ? '' : 'off'} ${onTeam ? 'team' : ''} ${picked ? 'picked' : ''} ${cur === p.id ? 'speak' : ''} ${p.id === S.me ? 'me' : ''} ${dis ? 'dis' : ''} ${mode && !dis ? 'can' : ''} ${role ? (role.evil ? 'evil' : 'good') : ''} ${S.assassinTarget === p.id || (S.assassinTargets && S.assassinTargets.includes(p.id)) ? 'stabbed' : ''}"
+    const plots = seatPlots(p);
+    return `<div data-pid="${p.id}" class="seat ${p.online ? '' : 'off'} ${onTeam ? 'team' : ''} ${picked ? 'picked' : ''} ${swapCls} ${cur === p.id ? 'speak' : ''} ${p.id === S.me ? 'me' : ''} ${dis ? 'dis' : ''} ${canCls} ${plots ? 'has-plot' : ''} ${role ? (role.evil ? 'evil' : 'good') : ''} ${S.assassinTarget === p.id || (S.assassinTargets && S.assassinTargets.includes(p.id)) ? 'stabbed' : ''}"
       style="left:${x}%;top:${y}%;--s:${size}px">
-      <div class="seat-av ${mk ? 'mk-' + mk : ''} ${linkFrom === p.id ? 'linking' : ''}" ${S.gameId && !WATCH ? `data-av="${p.id}"` : ''}>${face}
-        <span class="sn">${i + 1}</span>${seatBadges(p)}${mk ? `<span class="mkb">${MK[mk].e}</span>` : ''}${sug ? `<span class="sug">${ic('target')}${sug}</span>` : ''}
+      <div class="seat-av ${mkClass} ${linkFrom === p.id ? 'linking' : ''}" ${S.gameId && !WATCH ? `data-av="${p.id}"` : ''}>${face}
+        <span class="sn">${i + 1}</span>${seatBadges(p)}${mInfo ? `<span class="mkb" title="${esc(mInfo.t)}">${mInfo.e}</span>` : ''}${sug ? `<span class="sug">${ic('target')}${sug}</span>` : ''}
         ${!p.online ? `<span class="offl">${ic('offline')}</span>` : ''}</div>
       <div class="seat-nm">${esc(p.name)}${p.id === S.me ? '<small>（我）</small>' : ''}</div>
-      ${role ? `<div class="seat-role">${role.name}</div>` : isGod() && S.allRoles ? '' : seatStatus(p)}
+      ${plots}${role ? `<div class="seat-role">${role.name}</div>` : isGod() && S.allRoles ? '' : seatStatus(p)}
       </div>`;
   }).join('');
-  return `<div class="rtable"><div class="rt-board"></div>${relLinks()}<div class="rt-cwrap"><div class="rt-center">${center}</div></div>${seats}</div>`;
+  return `<div class="rtable ${am === 'seat' ? 'seatmode' : ''}"><div class="rt-board"></div>${relLinks()}<div class="rt-cwrap"><div class="rt-center">${center}</div></div>${seats}</div>`;
 }
 
 // 推理关系连线：同边 = 绿色实线 + 链环，互踩 = 红色虚线 + 交叉剑（只在自己手机上）
@@ -221,20 +289,21 @@ function centerStage() {
       ${cur === S.me ? `<button class="okb cs-go" onclick="send({t:'speechGo'})">${ic('mic')}开始发言</button>` : `<div class="cs-s">等待 TA 按「开始发言」</div>`}<div class="cs-s">${sp.dir === -1 ? '逆时针' : '顺时针'} · ${sp.idx + 1}/${sp.order.length}</div>`;
     return `${hourglass(sp.endsAt, sp.secs, WATCH ? 150 : 38)}<div class="cs-t">${cur === S.me ? '轮到你发言' : `${seat(cur)}号 ${esc(P(cur).name)}`}</div><div class="cs-s">${sp.ready ? '准备中 · 按「开始发言」后计时' : `发言 ${sp.idx + 1}/${sp.order.length}`}</div>`;
   }
+  const ph = S.plot && S.plot.endsAt ? hourglass(S.plot.endsAt, S.plot.secs, WATCH ? 150 : 38) : '';
   switch (S.phase) {
-    case 'plot_deal': return head('阴谋卡分配', S.plot.action ? `${seat(S.plot.action.owner)}号 使用「${PLOT_CARDS[S.plot.action.type]?.name || S.plot.action.type}」` : `队长 ${seat(S.leader)}号 分牌`);
+    case 'plot_deal': return ph + head('阴谋卡分配', (S.plot.action ? `${seat(S.plot.action.owner)}号 使用「${PLOT_CARDS[S.plot.action.type]?.name || S.plot.action.type}」` : `队长 ${seat(S.leader)}号 分牌`) + (ph ? ' · 超时自动随机' : ''));
     case 'propose': return head(`第 ${S.quest + 1} 轮 · 组队`, `队长 ${seat(S.leader)}号 选 ${need} 人${S.rejects ? ` · 已否决 ${S.rejects} 次` : ''}`);
     case 'vote': return (S.voteEndsAt ? hourglass(S.voteEndsAt, S.voteSecs, WATCH ? 150 : 38) : '') + head('发车投票', `${S.voted.length}/${n} 已投${S.voteEndsAt ? ' · 超时默认同意' : ''}`);
-    case 'plot_vote': return head('国王归来', '决定是否否决组队');
+    case 'plot_vote': return ph + head('国王归来', '决定是否否决组队' + (ph ? ' · 超时自动放行' : ''));
     case 'watch': return head('监视标记', `队长 ${seat(S.leader)}号 指定 1 名队员`);
-    case 'plot_prequest': return head('找到你了！', '决定是否指定明牌出牌');
+    case 'plot_prequest': return ph + head('找到你了！', '决定是否指定明牌出牌' + (ph ? ' · 超时自动跳过' : ''));
     case 'quest': return head('执行任务', `${S.questDone.length}/${S.team.length} 已出牌${S.quest === 3 && S.twoFailQuest4 ? ' · 需 2 张失败' : ''}`);
     case 'excalibur': return head('王者之剑', `${seat(S.excalibur)}号 决定是否翻牌`);
-    case 'plot_ambush': return head('伏击', '决定是否偷看任务牌');
+    case 'plot_ambush': return ph + head('伏击', '决定是否偷看任务牌' + (ph ? ' · 超时自动跳过' : ''));
     case 'trapper': return head('陷阱师', `队长 ${seat(S.leader)}号 偷看并弃 1 张牌`);
     case 'lady': return (S.lady && S.lady.endsAt ? hourglass(S.lady.endsAt, S.lady.secs, WATCH ? 150 : 38) : '') + head('湖中仙女', `${seat(S.lady.holder)}号 正在查验${S.lady && S.lady.endsAt ? ' · 超时随机查验' : ''}`);
     case 'recruit': return (S.recruit && S.recruit.endsAt ? hourglass(S.recruit.endsAt, S.recruit.secs, WATCH ? 150 : 38) : '') + head('招募阶段', `${seat(S.recruit.recruiter)}号 尝试招募仆人${S.recruit.endsAt ? ' · 超时随机招募' : ''}`);
-    case 'assassin': return (S.assassinEndsAt ? hourglass(S.assassinEndsAt, S.assassinSecs, WATCH ? 150 : 38) : '') + head(S.canKillMessengers ? '最终刺杀' : '刺杀梅林', `${S.assassinRandom ? `没有刺客 · 随机抽中 ${seat(S.assassin)}号 拍板` : `${seat(S.assassin)}号 拍板`}${S.assassinEndsAt ? ' · 超时随机刺杀' : ''}`);
+    case 'assassin': return (S.assassinEndsAt ? hourglass(S.assassinEndsAt, S.assassinSecs, WATCH ? 150 : 38) : '') + head(S.earlyAssassin ? '刺客提前开刺' : (S.canKillMessengers ? '最终刺杀' : '刺杀梅林'), `${S.assassinRandom ? `没有刺客 · 随机抽中 ${seat(S.assassin)}号 拍板` : `${seat(S.assassin)}号 拍板`}${S.assassinEndsAt ? ' · 超时随机刺杀' : ''}`);
     case 'end': return `<div class="cs-t ${S.winner}">${S.soloWinner ? '游侠独自获胜' : S.winner === 'good' ? '正义阵营获胜' : '邪恶阵营获胜'}</div><div class="cs-s">${esc(S.reason)}</div>`;
   }
   return '';
@@ -291,6 +360,7 @@ function actionBar() {
   side += speechButtons(sp, iLead || host, true);
 
   const speechHint = sp && sp.ready && ['propose', 'vote'].includes(S.phase) && sp.order[sp.idx] !== S.me ? `等待 ${seat(sp.order[sp.idx])}号 开始发言 · ` : '';
+  const plotClock = S.plot && S.plot.endsAt ? ` · 限时 <span class="timer" data-end="${S.plot.endsAt}"></span>（${S.phase === 'plot_deal' ? '超时随机' : S.phase === 'plot_vote' ? '超时放行' : '超时跳过'}）` : '';
   if (!S.me) { hint = isGod() ? '上帝视角：在上方选择玩家可代入操作' : `观众席 · ${centerHint()}`; }
   else if (S.phase === 'plot_deal') {
     const act = S.plot.action;
@@ -298,28 +368,33 @@ function actionBar() {
       const pn = PLOT_CARDS[act.type]?.name || act.type;
       if (act.owner === S.me) {
         const t = [...sel][0];
-        hint = `${pn}：${PLOT_CARDS[act.type]?.desc || '点座位选目标'}`;
+        hint = `${pn}：${PLOT_CARDS[act.type]?.desc || '点座位选目标'}${plotClock}`;
         main = `<button onclick="send({t:'plotResolve',id:[...sel][0]})" ${t ? '' : 'disabled'}>确认（${t ? seat(t) + '号' : '点座位选人'}）</button>`;
-      } else hint = `等待 ${seat(act.owner)}号 使用「${pn}」`;
+      } else hint = `等待 ${seat(act.owner)}号 使用「${pn}」${plotClock}`;
     } else if (iLead && S.plot.pending.length) {
       const c = S.plot.pending[0], cn = PLOT_CARDS[c.type]?.name || c.type, t = [...sel][0];
-      hint = `摸到「${cn}」（${PLOT_CARDS[c.type]?.desc || ''}）· 点一位其他玩家发给他`;
+      hint = `摸到「${cn}」（${PLOT_CARDS[c.type]?.desc || ''}）· 点一位其他玩家发给他${plotClock}`;
       main = `<button onclick="send({t:'plotGive',to:[...sel][0]})" ${t ? '' : 'disabled'}>把「${cn}」发给 ${t ? seat(t) + '号' : '…'}</button>`;
-    } else hint = `等待队长 ${seat(S.leader)}号 分配阴谋卡`;
+    } else hint = `等待队长 ${seat(S.leader)}号 分配阴谋卡${plotClock}`;
   } else if (S.phase === 'propose') {
     const myHand = (S.plot && S.plot.hands[S.me]) || [];
     if (!iLead && S.plot && !S.plot.leadStolen && myHand.some((c) => c.type === 'lead_to_victory')) {
       side += `<button class="sm sec" onclick="confirm('打出「引领胜利」抢当本轮队长？')&&send({t:'plotUse',card:'lead_to_victory'})">🃏 引领胜利（抢队长）</button>`;
     }
+    const noConsec = S.settings.noConsecQuest && S.lastQuestTeam && S.lastQuestTeam.length;
     if (iLead) {
       const exOpts = [...sel].filter((id) => id !== S.me);
       if (excalPick && !exOpts.includes(excalPick)) excalPick = null;
       const needEx = S.settings.excalibur;
       const ok = sel.size === need && (!needEx || excalPick);
-      hint = sel.size < need ? `点座位选队员（${sel.size}/${need}），可以选自己` : needEx && !excalPick ? '再选一名队员拿王者之剑（不能给自己）' : '确认后全员投票';
+      const repNote = noConsec ? (() => {
+        const maxRep = Math.max(0, need - S.players.filter((p) => !S.lastQuestTeam.includes(p.id)).length);
+        return maxRep ? `（最多复用 ${maxRep} 位上轮队员）` : '（禁止连续上车）';
+      })() : '';
+      hint = sel.size < need ? `点座位选队员（${sel.size}/${need}）${repNote}` : needEx && !excalPick ? '再选一名队员拿王者之剑（不能给自己）' : '确认后全员投票';
       if (needEx && sel.size === need) side += `<select class="exsel" onchange="excalPick=this.value;render()"><option value="">${'王者之剑交给…'}</option>${exOpts.map((id) => `<option value="${id}" ${excalPick === id ? 'selected' : ''}>${seat(id)}号 ${esc(P(id).name)}</option>`).join('')}</select>`;
       main = `<button onclick="send({t:'propose',team:[...sel],excalibur:excalPick})" ${ok ? '' : 'disabled'}>${ic('sword')}${sel.size ? `确认发车：${lst(ids)}` : `选 ${need} 名队员`}</button>`;
-    } else hint = `等待队长 ${seat(S.leader)}号 选人，大家可以讨论`;
+    } else hint = `等待队长 ${seat(S.leader)}号 选人，大家可以讨论${noConsec ? ' · 本局禁止连续两轮上车' : ''}`;
   } else if (S.phase === 'vote') {
     const team = lst(S.team.map(seat).sort((a, b) => a - b));
     const waitCharge = S.plot && S.plot.chargeWait && S.plot.chargeWait.length;
@@ -338,9 +413,9 @@ function actionBar() {
     }
   } else if (S.phase === 'plot_vote') {
     if (S.plot.waitHolders.includes(S.me)) {
-      hint = '发车已通过！是否打出「国王归来」强制否决这次组队？';
+      hint = `发车已通过！是否打出「国王归来」强制否决这次组队？${plotClock}`;
       main = `<div class="row"><button class="sec" onclick="send({t:'plotUse',card:'king_returns',pass:true})">不用（放行）</button><button class="evil" onclick="send({t:'plotUse',card:'king_returns'})">🃏 打出国王归来（否决）</button></div>`;
-    } else hint = '等待持有「国王归来」的玩家决定是否否决组队…';
+    } else hint = `等待持有「国王归来」的玩家决定是否否决组队…${plotClock}`;
   } else if (S.phase === 'watch') {
     if (iLead) {
       const t = [...sel][0];
@@ -350,9 +425,9 @@ function actionBar() {
   } else if (S.phase === 'plot_prequest') {
     if (S.plot.waitHolders.includes(S.me)) {
       const t = [...sel][0];
-      hint = '点一名车上队员强制他本轮明牌出牌，或者不用';
+      hint = `点一名车上队员强制他本轮明牌出牌，或者不用${plotClock}`;
       main = `<div class="row"><button class="sec" onclick="send({t:'plotUse',card:'we_found_you',pass:true})">不用</button><button onclick="send({t:'plotUse',card:'we_found_you',id:[...sel][0]})" ${t ? '' : 'disabled'}>🃏 强制 ${t ? seat(t) + '号' : '队员'}明牌</button></div>`;
-    } else hint = '等待持有「找到你了！」的玩家决定…';
+    } else hint = `等待持有「找到你了！」的玩家决定…${plotClock}`;
   } else if (S.phase === 'quest') {
     const inTeam = S.team.includes(S.me);
     const faceTag = S.plot && S.plot.faceup && S.plot.faceup.id === S.me ? '⚠️ 你被「找到你了！」锁定，本轮必须明牌出牌！' : '';
@@ -367,9 +442,9 @@ function actionBar() {
   } else if (S.phase === 'plot_ambush') {
     if (S.plot.waitHolders.includes(S.me)) {
       const t = [...sel][0];
-      hint = '打出「伏击」：点一名队员秘密偷看他出的任务牌（不影响结果），或不用';
+      hint = `打出「伏击」：点一名队员秘密偷看他出的任务牌（不影响结果），或不用${plotClock}`;
       main = `<div class="row"><button class="sec" onclick="send({t:'plotUse',card:'ambush',pass:true})">不用</button><button onclick="send({t:'plotUse',card:'ambush',id:[...sel][0]})" ${t ? '' : 'disabled'}>🃏 伏击偷看 ${t ? seat(t) + '号' : '…'}</button></div>`;
-    } else hint = '等待持有「伏击」的玩家决定…';
+    } else hint = `等待持有「伏击」的玩家决定…${plotClock}`;
   } else if (S.phase === 'trapper') {
     if (iLead) {
       const t = [...sel][0];
@@ -407,8 +482,17 @@ function actionBar() {
     side += `<button class="sm sec" onclick="showReplay(S.record)">${ic('scroll')}生成复盘图</button><button class="sm sec" onclick="location.href='/?history'">${ic('book')}历史战绩</button>`;
     if (host || isGod()) main = `<div class="row"><button class="sec" onclick="${isGod() && !host ? "god('lobby')" : "send({t:'lobby'})"}">回到大厅</button><button onclick="${isGod() && !host ? "god('start')" : "send({t:'start'})"}">再来一局</button></div>`;
   }
+  if (S.me && S.myRole && S.myRole.role === 'assassin' && S.myRole.evilNow && !['lobby', 'recruit', 'assassin', 'end'].includes(S.phase)) {
+    side += '<button class="sm sec" onclick="earlyAssassinatePrompt()">🗡️ 立刻开刺</button>';
+  }
   if (main && /speechGo/.test(main)) { /* 发言按钮优先 */ } else if (sp && sp.ready && sp.order[sp.idx] === S.me && ['propose', 'vote'].includes(S.phase)) main = `<button class="okb go" onclick="send({t:'speechGo'})">${ic('mic')}开始发言</button>` + main;
-  return `<div class="abar"><div class="ab-hint">${speechHint}${hint}</div>${side ? `<div class="ab-side">${side}</div>` : ''}${main}</div>`;
+  const am = typeof avMode !== 'undefined' ? avMode : 'pick';
+  const modeNote = am === 'seat'
+    ? '🪑 调座位中（点两人头像互换座位） · '
+    : (am === 'mark' && selMode() > 0)
+      ? '🔵🔴 标好坏人中（点上方按钮切回选人） · '
+      : '';
+  return `<div class="abar"><div class="ab-hint">${modeNote}${speechHint}${hint}</div>${side ? `<div class="ab-side">${side}</div>` : ''}${main}</div>`;
 }
 
 // ---------- 身份：顶部窄条，按住全屏翻开 ----------
@@ -459,8 +543,13 @@ function timeline() {
 // ---------- 对局主界面 ----------
 function gameView() {
   let h = (linkFrom ? `<div class="linkbar" onclick="linkFrom=null;render()">已选 ${seat(linkFrom)}号 ${esc(P(linkFrom).name)}，点另一个人的头像建立关系（点这里取消）</div>` : '');
+  const seatStage = (typeof avMode !== 'undefined' && avMode === 'seat')
+    ? (typeof seatPick !== 'undefined' && seatPick
+        ? `<div class="cs-t">换到哪？</div><div class="cs-s">点 ${seat(seatPick)}号 之外的另一人互换 · 点自己取消</div>`
+        : `<div class="cs-t">局内调座</div><div class="cs-s">点第一位玩家，再点第二位互换位置</div>`)
+    : centerStage();
   h += roleCard() + questTrack();
-  h += roundTable(centerStage()) + gameItems();
+  h += tableTools() + roundTable(seatStage) + gameItems();
   if (S.spectators && S.spectators.length) h += `<div class="specs">${ic('eye')}观众席：${S.spectators.map(esc).join('、')}</div>`;
   h += actionBar();
   if (S.phase === 'end') h += timeline();
@@ -472,7 +561,7 @@ function gameView() {
 const PRESET_BASE = {
   percival: false, cleric: false, troublemaker: false, good_sorcerer: false, untrustworthy: false, good_rogue: false,
   assassin: false, morgana: false, mordred: false, oberon: false, lunatic: false, brute: false, revealer: false, trickster: false, evil_sorcerer: false, evil_rogue: false,
-  lancelot: 0, messengers: false, lady: false, excalibur: false, trapper: false, plot: false,
+  lancelot: 0, messengers: false, lady: false, excalibur: false, trapper: false, plot: false, noConsecQuest: false,
 };
 const PRESETS = [
   { name: '新手标准局', sub: '5–10 人 · 基础平衡 · 梅林 派西维尔 莫甘娜 刺客', min: 5, s: { ...PRESET_BASE, percival: true, morgana: true, assassin: true }, art: ['merlin', 'percival', 'morgana', 'assassin'] },
