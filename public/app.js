@@ -67,6 +67,10 @@ function connect(force) {
     if (m.t === 'godOk') { localStorage.godRoom = m.code; toast('已进入上帝模式', true); }
     if (m.t === 'kicked') { delete localStorage.room; S = null; toast(m.m); render(); }
     if (m.t === 'state') {
+      if (window.__AV_VER && m.s.ver && m.s.ver !== window.__AV_VER && typeof reveal !== 'undefined' && !reveal && sessionStorage.getItem('av_rel') !== m.s.ver) {
+        sessionStorage.setItem('av_rel', m.s.ver);
+        return location.reload();
+      }
       const prev = S;
       S = m.s; clockSkew = S.now - Date.now();
       if (prev && (prev.phase !== S.phase || prev.quest !== S.quest || prev.viewAs !== S.viewAs)) { sel.clear(); excalPick = null; if (avMode === 'mark') avMode = 'pick'; }

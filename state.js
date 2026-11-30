@@ -67,6 +67,6 @@ module.exports = {
   // 启动后 3 分钟内第一次有人连进来时，需要再拉一次快照
   needRefresh: () => !refreshed && Date.now() - bootAt < 180e3,
   markRefreshed: () => { refreshed = true; },
-  schedule(rooms) { clearTimeout(timer); timer = setTimeout(() => { const j = pack(rooms); writing = writing.then(() => write(j)); }, 3000); },
+  schedule(rooms) { clearTimeout(timer); timer = setTimeout(() => { const j = pack(rooms); writing = writing.then(() => write(j)); }, remote ? 3000 : 250); },
   flush(rooms) { clearTimeout(timer); const j = pack(rooms); writing = writing.then(() => write(j)); return writing; },
 };

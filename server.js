@@ -53,6 +53,23 @@ const validAvatar = (a) => AVATARS.includes(a) || OLD_AVATARS.includes(a) || acc
 const profileAvatar = (pr) => (accounts.isAvatarUrl(pr.avatar_url) ? pr.avatar_url : AVATARS.includes(pr.crest) ? pr.crest : null);
 
 // ---------- 静态文件 ----------
+let _ver = '', _verAt = 0;
+function assetVer() {
+  const t = Date.now();
+  if (_ver && t - _verAt < 1000) return _ver;
+  let maxM = 0;
+  try {
+    for (const f of fs.readdirSync(PUB)) {
+      if (/\.(js|css|html)$/i.test(f)) {
+        const m = fs.statSync(path.join(PUB, f)).mtimeMs;
+        if (m > maxM) maxM = m;
+      }
+    }
+  } catch {}
+  _verAt = t;
+  return (_ver = String(Math.floor(maxM)));
+}
+
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.json': 'application/json' };
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]);
@@ -69,9 +86,18 @@ const server = http.createServer((req, res) => {
   if (p === '/' || !path.extname(p)) p = '/index.html';
   const file = path.join(PUB, path.normalize(p));
   if (!file.startsWith(PUB)) { res.writeHead(403); return res.end(); }
+  const isHtml = p === '/index.html';
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    if (isHtml) {
+      const ver = assetVer();
+      const html = data.toString('utf8')
+        .replace(/(href|src)="([a-z0-9_-]+\.(?:css|js))(?:\?[^"]*)?"/gi, `$1="$2?v=${ver}"`)
+        .replace('<script src="roles.js', `<script>window.__AV_VER="${ver}";</script><script src="roles.js`);
+      res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' });
+      return res.end(html);
+    }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache, must-revalidate' });
     res.end(data);
   });
 });
@@ -172,7 +198,7 @@ function viewFor(room, pid, god) {
   const g = room.game;
   const baseSizes = (g && g.teamSizes) || teamFor(room);
   const v = {
-    code: room.code, hostId: room.hostId, me: pid, god: !!god, now: Date.now(), settings: room.settings, defaultTeam: defaultTeam(room.players.length), evilTotal: evilCount(room.players.length),
+    code: room.code, hostId: room.hostId, me: pid, god: !!god, now: Date.now(), ver: assetVer(), settings: room.settings, defaultTeam: defaultTeam(room.players.length), evilTotal: evilCount(room.players.length),
     players: room.players.map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, online: !!p.ws, ...(p.username && p.id === pid ? { username: p.username } : {}) })), // 账号用户名只给本人看
     phase: g ? g.phase : 'lobby', godEnabled: !!GOD_PASSWORD,
     spectators: [...room.watchers].filter((w) => w._wname && w.readyState === 1).map((w) => w._wname),
