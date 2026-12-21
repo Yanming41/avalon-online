@@ -124,15 +124,16 @@ function whyNot(id) {
   }
   if (S.phase === 'plot_prequest' && !S.team.includes(id)) return '只能选车上的队员';
   if (S.phase === 'plot_ambush' && (!S.team.includes(id) || (S.plot.ambushed || []).includes(id))) return S.team.includes(id) ? '该队员本轮已被伏击过' : '只能选车上的队员';
-  if (S.phase === 'propose' && S.settings.noConsecQuest && S.lastQuestTeam && S.lastQuestTeam.length) {
-    const blocked = new Set(S.lastQuestTeam);
+  const consecBlk = S.consecBlocked || S.lastQuestTeam || [];
+  if (S.phase === 'propose' && S.settings.noConsecQuest && consecBlk.length) {
+    const blocked = new Set(consecBlk);
     if (blocked.has(id) && !sel.has(id)) {
       const need = Math.min(S.players.length, S.teamSizes[S.quest] + (S.settings.trapper ? 1 : 0));
       const freshCount = S.players.filter((p) => !blocked.has(p.id)).length;
       const maxRepeats = Math.max(0, need - freshCount);
       const curRepeats = [...sel].filter((x) => blocked.has(x)).length;
-      if (maxRepeats === 0) return '开启了「连续两轮不能上车」，上轮队员本轮休息';
-      if (curRepeats >= maxRepeats) return `名额不够时最多只能再带 ${maxRepeats} 位上轮队员`;
+      if (maxRepeats === 0) return '开启了「连续三轮不能上车」，前两轮都上过车的队员本轮休息';
+      if (curRepeats >= maxRepeats) return `名额不够时最多只能再带 ${maxRepeats} 位前两轮都上过车的队员`;
     }
   }
   return null;
@@ -381,20 +382,21 @@ function actionBar() {
     if (!iLead && S.plot && !S.plot.leadStolen && myHand.some((c) => c.type === 'lead_to_victory')) {
       side += `<button class="sm sec" onclick="confirm('打出「引领胜利」抢当本轮队长？')&&send({t:'plotUse',card:'lead_to_victory'})">🃏 引领胜利（抢队长）</button>`;
     }
-    const noConsec = S.settings.noConsecQuest && S.lastQuestTeam && S.lastQuestTeam.length;
+    const consecBlk = S.consecBlocked || S.lastQuestTeam || [];
+    const noConsec = S.settings.noConsecQuest && consecBlk.length;
     if (iLead) {
       const exOpts = [...sel].filter((id) => id !== S.me);
       if (excalPick && !exOpts.includes(excalPick)) excalPick = null;
       const needEx = S.settings.excalibur;
       const ok = sel.size === need && (!needEx || excalPick);
       const repNote = noConsec ? (() => {
-        const maxRep = Math.max(0, need - S.players.filter((p) => !S.lastQuestTeam.includes(p.id)).length);
-        return maxRep ? `（最多复用 ${maxRep} 位上轮队员）` : '（禁止连续上车）';
+        const maxRep = Math.max(0, need - S.players.filter((p) => !consecBlk.includes(p.id)).length);
+        return maxRep ? `（最多复用 ${maxRep} 位连上两轮的队员）` : '（禁止连续三轮上车）';
       })() : '';
       hint = sel.size < need ? `点座位选队员（${sel.size}/${need}）${repNote}` : needEx && !excalPick ? '再选一名队员拿王者之剑（不能给自己）' : '确认后全员投票';
       if (needEx && sel.size === need) side += `<select class="exsel" onchange="excalPick=this.value;render()"><option value="">${'王者之剑交给…'}</option>${exOpts.map((id) => `<option value="${id}" ${excalPick === id ? 'selected' : ''}>${seat(id)}号 ${esc(P(id).name)}</option>`).join('')}</select>`;
       main = `<button onclick="send({t:'propose',team:[...sel],excalibur:excalPick})" ${ok ? '' : 'disabled'}>${ic('sword')}${sel.size ? `确认发车：${lst(ids)}` : `选 ${need} 名队员`}</button>`;
-    } else hint = `等待队长 ${seat(S.leader)}号 选人，大家可以讨论${noConsec ? ' · 本局禁止连续两轮上车' : ''}`;
+    } else hint = `等待队长 ${seat(S.leader)}号 选人，大家可以讨论${noConsec ? ' · 本局禁止连续三轮上车' : ''}`;
   } else if (S.phase === 'vote') {
     const team = lst(S.team.map(seat).sort((a, b) => a - b));
     const waitCharge = S.plot && S.plot.chargeWait && S.plot.chargeWait.length;

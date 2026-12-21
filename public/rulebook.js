@@ -19,7 +19,7 @@ function openRulebook() {
   if (S.settings.excalibur) modules.push(['王者之剑', ITEMS.excalibur.when]);
   if (S.settings.trapper) modules.push(['陷阱师', ITEMS.trapper.when]);
   if (S.settings.plot) modules.push(['阴谋卡', ITEMS.plot.when]);
-  if (S.settings.noConsecQuest) modules.push(['连续上车限制', '上一轮实际做过任务的队员，下一轮不能连续上车（若未上车人数不足以凑满本轮所需人数，则必须先带满未上车的人，仅允许补最少名额）。']);
+  if (S.settings.noConsecQuest) modules.push(['连续上车限制', '连续两轮实际做过任务的队员，第三轮不能连续上车（若未受限人数不足以凑满本轮所需人数，则必须先带满未受限的人，仅允许补最少名额）。']);
   if (counts.good_sorcerer || counts.evil_sorcerer) modules.push(['巫师 · 魔法牌', ITEMS.quest_magic.when + ' 巫师（正义、邪恶可以单独出现）只能出成功或魔法；魔法牌每局限用 1 次，用过后只能出成功。']);
   if (counts.junior_messenger || counts.senior_messenger || counts.evil_messenger) modules.push(['信使模块', '好信使（初/高）整局每人最多打 2 张「好信件」（等同成功），坏信使可打「坏信件」（等同失败）。第 5 轮结算时，好信件 ≥ 3 张移除 1 张失败，坏信件 ≥ 2 张加 1 张失败，同时满足抵消。刺杀时刺客可宣布改刺双好信使。']);
   if (counts.good_rogue || counts.evil_rogue) modules.push(['游侠模块', '游侠在未获队长「监视标记」时可出专属游侠牌（5–6 人前两轮不用监视标记）。第 3 次成功/失败时打出游侠牌且之前也打过至少 1 次，则游侠立刻独自获胜（好游侠赢则跳过刺杀）。']);

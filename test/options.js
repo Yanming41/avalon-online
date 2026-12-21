@@ -132,7 +132,7 @@ async function winThree(R) {
     ok(s2.phase === 'propose' && s2.quest === 2 && s2.lady.holder !== oldHolder, '湖中仙女超时后自动随机查验并移交仙女进入下一轮');
     ok(R.by(oldHolder).s.myChecks.length === 1 && s2.history.some((h) => h.type === 'lady' && h.auto), '原持有人私密收到查验结果且复盘标超时随机');
   }
-  { // 新建房间默认开启「连续两轮不能上车」和「队长洗牌轮换」
+  { // 新建房间默认开启「连续三轮不能上车」和「队长洗牌轮换」
     const cl = []; let code; const tag = Math.random().toString(36).slice(2);
     for (let i = 0; i < 6; i++) {
       const w = new WebSocket(URL); const c = { w, s: null, msgs: [] };
@@ -141,22 +141,30 @@ async function winThree(R) {
       w.send(JSON.stringify({ t: i ? 'join' : 'create', code, name: 'D' + i, token: tag + i })); await sleep(50);
     }
     const st = cl[0].s.settings;
-    ok(st.noConsecQuest === true, '新建房默认开启「连续两轮不能上车」');
+    ok(st.noConsecQuest === true, '新建房默认开启「连续三轮不能上车」');
     ok(st.leaderMode === 'random', '新建房默认开启「队长洗牌轮换」');
     const tx = (c, o) => c.w.send(JSON.stringify(o));
     tx(cl[0], { t: 'start' }); await sleep(120);
     const by = (id) => cl.find((c) => c.s.me === id);
+    // 第 1 轮：[p0, p1]
     const s1 = cl[0].s, q1 = s1.players.slice(0, 2).map((p) => p.id);
     tx(by(s1.leader), { t: 'propose', team: q1 }); await sleep(70);
     cl.forEach((c) => tx(c, { t: 'vote', approve: true })); await sleep(90);
     for (const id of q1) tx(by(id), { t: 'quest', card: 'S' }); await sleep(120);
-    const s2 = cl[0].s, badTeam = [q1[0], s2.players[2].id, s2.players[3].id];
-    const leaderC = by(s2.leader); leaderC.msgs.length = 0;
+    // 第 2 轮：允许 [p0, p1, p2] 连续第 2 轮上车
+    const s2 = cl[0].s, q2 = [q1[0], q1[1], s2.players[2].id];
+    tx(by(s2.leader), { t: 'propose', team: q2 }); await sleep(80);
+    ok(cl[0].s.phase === 'vote', '默认开启下连续两轮上车允许正常发车');
+    cl.forEach((c) => tx(c, { t: 'vote', approve: true })); await sleep(90);
+    for (const id of q2) tx(by(id), { t: 'quest', card: 'S' }); await sleep(120);
+    // 第 3 轮（6 人局 4 人任务）：p0/p1 已连上两轮必须休息；含 p0 被拦，只带 p2（只上过第 2 轮）可发车
+    const s3 = cl[0].s, badTeam = [q1[0], s3.players[2].id, s3.players[3].id, s3.players[4].id];
+    const leaderC = by(s3.leader); leaderC.msgs.length = 0;
     tx(leaderC, { t: 'propose', team: badTeam }); await sleep(80);
-    ok(cl[0].s.phase === 'propose' && leaderC.msgs.some((m) => m.t === 'error' && m.m.includes('连续两轮不能上车')), '默认开启下连续两轮上车被服务端拦住');
-    const okTeam = [s2.players[2].id, s2.players[3].id, s2.players[4].id];
+    ok(cl[0].s.phase === 'propose' && leaderC.msgs.some((m) => m.t === 'error' && m.m.includes('连续三轮不能上车')), '连续三轮上车被服务端拦住');
+    const okTeam = [s3.players[2].id, s3.players[3].id, s3.players[4].id, s3.players[5].id];
     tx(leaderC, { t: 'propose', team: okTeam }); await sleep(80);
-    ok(cl[0].s.phase === 'vote', '换未上车队员可以正常发车');
+    ok(cl[0].s.phase === 'vote', '换掉连上两轮的队员可以正常发车');
     cl.forEach((c) => c.w.close());
   }
   console.log(fails ? fails + ' 项失败' : '全部通过'); process.exit(fails ? 1 : 0);

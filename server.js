@@ -157,6 +157,14 @@ function buildRoles(n, s) {
   return { roles: shuffle([...good, ...evil]) };
 }
 
+// 禁止连续三轮上车：返回最近两轮任务都上过车的玩家 id（由 history 推导，热更新/撤销自动一致）
+function consecBlockedIds(g) {
+  const qs = (g.history || []).filter((h) => h.type === 'quest' && Array.isArray(h.team));
+  if (qs.length < 2) return [];
+  const prev2 = new Set(qs[qs.length - 2].team);
+  return [...new Set(qs[qs.length - 1].team)].filter((id) => prev2.has(id));
+}
+
 // 开局"睁眼"信息，按初始身份算（之后兰斯洛特换阵营/招募不影响开局看到的东西）
 function knowledge(room, pid) {
   const me = room.roles[pid], g = room.game;
@@ -215,7 +223,7 @@ function viewFor(room, pid, god) {
   const trapExtra = room.settings.trapper ? 1 : 0;
   Object.assign(v, {
     teamSizes: baseSizes.map((sz) => Math.min(n, sz + trapExtra)), twoFailQuest4: n >= 7, evilTotal: evilCount(n),
-    leader: room.players[g.leaderIdx].id, quest: g.quest, results: g.results, lastQuestTeam: g.lastQuestTeam || [],
+    leader: room.players[g.leaderIdx].id, quest: g.quest, results: g.results, lastQuestTeam: consecBlockedIds(g), consecBlocked: consecBlockedIds(g),
     gameId: g.id, bellSeq: g.bellSeq || 0, rejects: g.rejects, team: g.team, history: g.history, speech: g.speech, lastEvent: g.lastEvent,
     voted: Object.keys(g.votes), questDone: Object.keys(g.questCards),
     revealed: g.revealed, excalibur: g.excalibur,
@@ -649,12 +657,15 @@ function handle(room, pid, msg, ws) {
       const size = Math.min(room.players.length, baseSize + (room.settings.trapper ? 1 : 0));
       const team = [...new Set(msg.team)].filter((id) => room.players.some((p) => p.id === id));
       if (team.length !== size) return err(ws, `本轮需要选 ${size} 人`);
-      if (room.settings.noConsecQuest && g.lastQuestTeam && g.lastQuestTeam.length) {
-        const blocked = new Set(g.lastQuestTeam);
-        const freshCount = room.players.filter((p) => !blocked.has(p.id)).length;
-        const maxRepeats = Math.max(0, size - freshCount);
-        const repeats = team.filter((id) => blocked.has(id)).length;
-        if (repeats > maxRepeats) return err(ws, maxRepeats ? `本轮名额不够，最多只能复用 ${maxRepeats} 位上一轮队员` : '本局开启了「连续两轮不能上车」，上轮队员本轮休息');
+      if (room.settings.noConsecQuest) {
+        const blockedIds = consecBlockedIds(g);
+        if (blockedIds.length) {
+          const blocked = new Set(blockedIds);
+          const freshCount = room.players.filter((p) => !blocked.has(p.id)).length;
+          const maxRepeats = Math.max(0, size - freshCount);
+          const repeats = team.filter((id) => blocked.has(id)).length;
+          if (repeats > maxRepeats) return err(ws, maxRepeats ? `本轮名额不够，最多只能复用 ${maxRepeats} 位前两轮都上过车的队员` : '本局开启了「连续三轮不能上车」，前两轮都上过车的队员本轮休息');
+        }
       }
       if (room.settings.excalibur) {
         if (!team.includes(msg.excalibur) || msg.excalibur === pid) return err(ws, '王者之剑要交给车上的一名队员（不能给自己）');
