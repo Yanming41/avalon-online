@@ -568,7 +568,7 @@ function gameView() {
 const PRESET_BASE = {
   percival: false, cleric: false, troublemaker: false, good_sorcerer: false, untrustworthy: false, good_rogue: false,
   assassin: false, morgana: false, mordred: false, oberon: false, lunatic: false, brute: false, revealer: false, trickster: false, evil_sorcerer: false, evil_rogue: false,
-  lancelot: 0, messengers: false, lady: false, excalibur: false, trapper: false, plot: false, noConsecQuest: false,
+  lancelot: 0, messengers: false, lady: false, excalibur: false, trapper: false, plot: false,
 };
 const PRESETS = [
   { name: '新手标准局', sub: '5–10 人 · 基础平衡 · 梅林 派西维尔 莫甘娜 刺客', min: 5, s: { ...PRESET_BASE, percival: true, morgana: true, assassin: true }, art: ['merlin', 'percival', 'morgana', 'assassin'] },

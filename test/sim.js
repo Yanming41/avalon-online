@@ -15,7 +15,7 @@ const tx = (c, o) => c.w.send(JSON.stringify(o));
 (async () => {
   for (let i = 0; i < N; i++) { const c = await mk(i); cl.push(c); tx(c, { t: i ? 'join' : 'create', code, name: 'P' + i, avatar: '🐺', token: 't' + tag + i }); await sleep(80); }
   const S = () => cl[0].s, by = (id) => cl.find((c) => c.s.me === id);
-  tx(cl[0], { t: 'settings', settings: { mordred: true, speechSecs: 15 } }); await sleep(50);
+  tx(cl[0], { t: 'settings', settings: { mordred: true, speechSecs: 15, noConsecQuest: false } }); await sleep(50);
   tx(cl[0], { t: 'start' }); await sleep(150);
   assert(cl.every((c) => c.s.myRole), '每人都拿到身份');
   // 发言

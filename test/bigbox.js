@@ -22,7 +22,7 @@ async function room(n, settings) {
     await sleep(45);
   }
   const tx = (c, o) => c.w.send(JSON.stringify(o));
-  tx(cl[0], { t: 'settings', settings }); await sleep(45);
+  tx(cl[0], { t: 'settings', settings: { noConsecQuest: false, ...settings } }); await sleep(45);
   tx(cl[0], { t: 'start' }); await sleep(120);
   const g = await mk(); tx(g, { t: 'god', code, password: 'test' }); await sleep(100);
   const S = () => cl[0].s, G = () => g.s, by = (id) => cl.find((c) => c.s.me === id);

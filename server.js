@@ -41,10 +41,10 @@ const DEFAULT_SETTINGS = {
   percival: true, morgana: true, mordred: false, oberon: false, cleric: false, troublemaker: false,
   lunatic: false, brute: false, revealer: false, trickster: false, good_sorcerer: false, evil_sorcerer: false, assassin: true,
   untrustworthy: false, good_rogue: false, evil_rogue: false, messengers: false,
-  leaderMode: 'seq', // seq 按座位顺序 / random 洗牌轮换（每人都当过一轮队长后再重新洗牌）
+  leaderMode: 'random', // seq 按座位顺序 / random 洗牌轮换（每人都当过一轮队长后再重新洗牌）
   clericTiming: 'start', // start 开局查首任队长 / propose 首次发车后查发车的队长
   lancelot: 0, // 0 关闭，1/2/3 对应三套兰斯洛特规则
-  lady: false, excalibur: false, trapper: false, plot: false, noConsecQuest: false,
+  lady: false, excalibur: false, trapper: false, plot: false, noConsecQuest: true,
   speechSecs: 90, voteSecs: 60, ladySecs: 60, recruitSecs: 60, assassinSecs: 120, plotSecs: 45,
 };
 

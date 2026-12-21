@@ -12,7 +12,7 @@ async function room(n, settings) {
   const tag = Math.random().toString(36).slice(2);
   for (let i = 0; i < n; i++) { const c = await mk(); cl.push(c); c.w.send(JSON.stringify({ t: i ? 'join' : 'create', code, name: 'P' + i, token: tag + i })); await sleep(60); }
   const tx = (c, o) => c.w.send(JSON.stringify(o));
-  tx(cl[0], { t: 'settings', settings }); await sleep(60);
+  tx(cl[0], { t: 'settings', settings: { noConsecQuest: false, ...settings } }); await sleep(60);
   tx(cl[0], { t: 'start' }); await sleep(150);
   const g = await mk(); tx(g, { t: 'god', code, password: 'test' }); await sleep(120);
   const S = () => cl[0].s, G = () => g.s, by = (id) => cl.find((c) => c.s.me === id);

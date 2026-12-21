@@ -6,7 +6,7 @@ async function room(n, settings) {
   const cl = []; let code; const tag = Math.random().toString(36).slice(2);
   for (let i = 0; i < n; i++) { const w = new WebSocket(URL); const c = { w, s: null, msgs: [] }; w.on('message', (d) => { const m = JSON.parse(d); c.msgs.push(m); if (m.t === 'state') c.s = m.s; if (m.t === 'joined') code = m.code; }); await new Promise((r) => w.on('open', r)); cl.push(c); w.send(JSON.stringify({ t: i ? 'join' : 'create', code, name: 'O' + i, token: tag + i })); await sleep(60); }
   const tx = (c, o) => c.w.send(JSON.stringify(o));
-  tx(cl[0], { t: 'settings', settings }); await sleep(60); tx(cl[0], { t: 'start' }); await sleep(150);
+  tx(cl[0], { t: 'settings', settings: { noConsecQuest: false, ...settings } }); await sleep(60); tx(cl[0], { t: 'start' }); await sleep(150);
   return { cl, tx, S: () => cl[0].s, by: (id) => cl.find((c) => c.s.me === id) };
 }
 async function winThree(R) {
@@ -63,7 +63,7 @@ async function winThree(R) {
     ok(!cleric.s.myRole.sees.length, '开局时牧师还不知道任何信息');
     const L = R.S().leader; R.tx(R.by(L), { t: 'propose', team: R.S().players.slice(0, 2).map((p) => p.id) }); await sleep(120);
     const saw = cleric.s.myRole.sees.find((x) => x.id === L);
-    ok(saw && saw.tag.includes('首次发车的队长'), '首次发车后牧师得知发车队长的阵营');
+    ok(saw && saw.tag.includes('首次发车队长'), '首次发车后牧师得知发车队长的阵营');
   }
   { // 巫师单独选
     const R = await room(6, { good_sorcerer: true, evil_sorcerer: false, percival: false, morgana: false });
@@ -131,6 +131,33 @@ async function winThree(R) {
     const s2 = R.S();
     ok(s2.phase === 'propose' && s2.quest === 2 && s2.lady.holder !== oldHolder, '湖中仙女超时后自动随机查验并移交仙女进入下一轮');
     ok(R.by(oldHolder).s.myChecks.length === 1 && s2.history.some((h) => h.type === 'lady' && h.auto), '原持有人私密收到查验结果且复盘标超时随机');
+  }
+  { // 新建房间默认开启「连续两轮不能上车」和「队长洗牌轮换」
+    const cl = []; let code; const tag = Math.random().toString(36).slice(2);
+    for (let i = 0; i < 6; i++) {
+      const w = new WebSocket(URL); const c = { w, s: null, msgs: [] };
+      w.on('message', (d) => { const m = JSON.parse(d); c.msgs.push(m); if (m.t === 'state') c.s = m.s; if (m.t === 'joined') code = m.code; });
+      await new Promise((r) => w.on('open', r)); cl.push(c);
+      w.send(JSON.stringify({ t: i ? 'join' : 'create', code, name: 'D' + i, token: tag + i })); await sleep(50);
+    }
+    const st = cl[0].s.settings;
+    ok(st.noConsecQuest === true, '新建房默认开启「连续两轮不能上车」');
+    ok(st.leaderMode === 'random', '新建房默认开启「队长洗牌轮换」');
+    const tx = (c, o) => c.w.send(JSON.stringify(o));
+    tx(cl[0], { t: 'start' }); await sleep(120);
+    const by = (id) => cl.find((c) => c.s.me === id);
+    const s1 = cl[0].s, q1 = s1.players.slice(0, 2).map((p) => p.id);
+    tx(by(s1.leader), { t: 'propose', team: q1 }); await sleep(70);
+    cl.forEach((c) => tx(c, { t: 'vote', approve: true })); await sleep(90);
+    for (const id of q1) tx(by(id), { t: 'quest', card: 'S' }); await sleep(120);
+    const s2 = cl[0].s, badTeam = [q1[0], s2.players[2].id, s2.players[3].id];
+    const leaderC = by(s2.leader); leaderC.msgs.length = 0;
+    tx(leaderC, { t: 'propose', team: badTeam }); await sleep(80);
+    ok(cl[0].s.phase === 'propose' && leaderC.msgs.some((m) => m.t === 'error' && m.m.includes('连续两轮不能上车')), '默认开启下连续两轮上车被服务端拦住');
+    const okTeam = [s2.players[2].id, s2.players[3].id, s2.players[4].id];
+    tx(leaderC, { t: 'propose', team: okTeam }); await sleep(80);
+    ok(cl[0].s.phase === 'vote', '换未上车队员可以正常发车');
+    cl.forEach((c) => c.w.close());
   }
   console.log(fails ? fails + ' 项失败' : '全部通过'); process.exit(fails ? 1 : 0);
 })();
