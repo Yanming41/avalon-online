@@ -194,7 +194,7 @@ function homeView() {
   <input id="cd" placeholder="房间号（4位）" inputmode="numeric" maxlength="4" value="${esc(code)}">
   <button onclick="doJoin()">加入房间</button><div class="mute center">${accIn() ? '掉线或换了手机？登录同一个账号、填同一个房间号，就能回到原位，身份不变。' : '掉线或换了手机？填同一个房间号和原来的昵称就能回到原位，身份不变。'}</div>
   <button class="sec" onclick="doCreate()">创建新房间</button></div>
-  <button class="sec" onclick="location.href='/?history'">📊 历史战绩 · 复盘</button>
+  <div class="row"><button class="sec" onclick="location.href='/?history'">📊 历史战绩 · 复盘</button><button class="sec" onclick="location.href='/3d.html'">🧊 3D 道具工坊</button></div>
   <div class="card"><details><summary>👀 观众席 / 投屏大屏</summary>
   <input id="wcd" placeholder="房间号" inputmode="numeric" maxlength="4" value="${esc(code)}"><input id="wnm" placeholder="你的名字（观众席用）" maxlength="12" value="${esc(localStorage.name || '')}">
   <div class="row"><button onclick="goSpec()">进入观众席</button><button class="sec" onclick="goTV()">投屏大屏</button></div>
