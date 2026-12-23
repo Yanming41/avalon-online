@@ -76,7 +76,10 @@ details summary{cursor:pointer;color:var(--gold)}
 .mx{overflow-x:auto}.mx table{border-collapse:collapse;font-size:13px;min-width:100%}
 .mx th,.mx td{padding:5px 4px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}
 .mx th{color:var(--mute);font-weight:400;font-size:11px}.mx td:first-child,.mx th:first-child{text-align:left;position:sticky;left:0;background:var(--card)}
-.mx td.tm{background:#2f5d3a55}.mx .y{color:#7ee09b}.mx .n{color:#ff8a85}.mx th.ok{color:var(--ok)}.mx th.no{color:var(--evil)}
+.mx td.tm{background:rgba(34,170,82,.48);box-shadow:inset 0 0 0 1px rgba(105,240,145,.55)}
+.mx .y{color:#8effae;font-weight:800;text-shadow:0 1px 2px rgba(0,0,0,.75)}.mx .n{color:#ff8a85;font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.75)}
+.mx td.tm .y{color:#f2fff5;text-shadow:0 1px 3px rgba(0,0,0,.85)}.mx td.tm .n{color:#ffbbb5;text-shadow:0 1px 3px rgba(0,0,0,.9)}
+.mx th.ok{color:#79e895;font-weight:700}.mx th.no{color:#ff8a85;font-weight:700}
 /* 发言计时 */
 .speech{display:flex;align-items:center;gap:10px}
 .timer{font-size:30px;font-weight:800;font-family:'Cinzel',serif;font-variant-numeric:tabular-nums;min-width:72px;text-align:center}
@@ -126,6 +129,7 @@ body.tv .q{font-size:34px}body.tv .q small{font-size:14px}
 body.tv .p{font-size:22px;padding:10px 14px}body.tv .av{font-size:32px;width:48px;height:48px}
 body.tv .tag{font-size:15px;padding:3px 10px}
 body.tv .mx table{font-size:clamp(18px,2.2vh,26px)}body.tv .mx th{font-size:clamp(15px,1.8vh,21px)}
+body.tv .mx td.tm{background:rgba(28,196,92,.62);box-shadow:inset 0 0 0 2px rgba(145,255,176,.78)}
 body.tv .mx + .mute{font-size:clamp(14px,1.7vh,20px);line-height:1.45}
 body.tv .timer{font-size:72px;min-width:200px}
 body.tv .modal .box{max-width:760px;font-size:22px}body.tv .modal h3{font-size:34px}
